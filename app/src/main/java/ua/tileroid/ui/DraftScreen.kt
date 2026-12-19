@@ -26,6 +26,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -55,16 +65,11 @@ fun DraftScreen(vm: AppVm) {
         it?.let { u -> vm.exportPng(u, vm.draftBitmap()) }
     }
     val sizes = listOf(4, 8, 16, 32, 64, 128)
+    var toolsOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         // --- інструменти ---
         Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            ScrollRow {
-                DraftTool.entries.forEach { t ->
-                    if (vm.draftTool == t) Btn("✓ ${t.title}") {}
-                    else OBtn(t.title, enabled = t != DraftTool.PASTE || vm.clip != null) { vm.draftTool = t }
-                }
-            }
             ScrollRow {
                 OBtn("↶") { vm.draftUndo() }
                 OBtn("↷") { vm.draftRedo() }
@@ -209,6 +214,49 @@ fun DraftScreen(vm: AppVm) {
                     val sz = Size(s.w * 8 * sc, s.h * 8 * sc)
                     drawRect(Color(0x3340C4FF), tl, sz)
                     drawRect(Color(0xFF40C4FF), tl, sz, style = Stroke(3f))
+                }
+            }
+
+            // --- кнопка і панель інструментів (праворуч унизу, над палітрою) ---
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (toolsOpen) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xF0202429)),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Column(Modifier.padding(6.dp).width(IntrinsicSize.Max)) {
+                            DraftTool.entries.forEach { t ->
+                                val enabled = t != DraftTool.PASTE || vm.clip != null
+                                val selected = vm.draftTool == t
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) Accent.copy(alpha = 0.25f) else Color.Transparent)
+                                        .clickable(enabled = enabled) { vm.draftTool = t; toolsOpen = false }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(t.icon, fontSize = 20.sp, modifier = Modifier.width(30.dp))
+                                    Text(
+                                        t.title, fontSize = 15.sp,
+                                        color = if (!enabled) Color(0xFF6B737C) else if (selected) Accent else Color.White,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Box(
+                    Modifier.size(54.dp).clip(CircleShape)
+                        .background(if (toolsOpen) Accent else Color(0xE6262B31))
+                        .border(2.dp, Accent, CircleShape)
+                        .clickable { toolsOpen = !toolsOpen },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(if (toolsOpen) "✕" else vm.draftTool.icon, fontSize = 24.sp, color = if (toolsOpen) Color.Black else Color.White)
                 }
             }
         }

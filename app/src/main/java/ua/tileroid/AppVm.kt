@@ -33,8 +33,9 @@ enum class Tab(val title: String, val icon: String) {
 
 enum class Tool(val title: String) { PEN("Олівець"), FILL("Заливка"), PICK("Піпетка") }
 
-enum class DraftTool(val title: String) {
-    PEN("Олівець"), ERASER("Гумка"), FILL("Заливка"), PICK("Піпетка"), SELECT("Виділити"), PASTE("Вставити"), HAND("Рука")
+enum class DraftTool(val title: String, val icon: String) {
+    PEN("Олівець", "✏️"), ERASER("Гумка", "🧽"), FILL("Заливка", "🪣"), PICK("Піпетка", "💧"),
+    SELECT("Виділити", "⬚"), PASTE("Вставити", "📋"), HAND("Рука", "✋")
 }
 
 /** Виділення в чернетці, у тайлах. */
