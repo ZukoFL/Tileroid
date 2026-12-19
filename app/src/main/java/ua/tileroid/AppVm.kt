@@ -27,8 +27,11 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 
-enum class Tab(val title: String, val icon: String) {
-    TILES("Тайли", "▦"), DRAFT("Чернетка", "✎"), PAL("Палітра", "◐"), TOOLS("Інстр.", "⚙")
+enum class Tab(val title: String, val icon: Int) {
+    TILES("Тайли", R.drawable.ic_tab_tiles),
+    DRAFT("Чернетка", R.drawable.ic_tab_draft),
+    PAL("Палітра", R.drawable.ic_tab_pal),
+    TOOLS("Інстр.", R.drawable.ic_tab_tools),
 }
 
 enum class Tool(val title: String) { PEN("Олівець"), FILL("Заливка"), PICK("Піпетка") }

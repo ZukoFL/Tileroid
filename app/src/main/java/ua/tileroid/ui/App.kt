@@ -107,7 +107,7 @@ fun App(vm: AppVm) {
                     NavigationBarItem(
                         selected = vm.tab == t,
                         onClick = { vm.tab = t },
-                        icon = { Text(t.icon, fontSize = 18.sp, fontWeight = FontWeight.Bold) },
+                        icon = { Icon(painterResource(t.icon), contentDescription = t.title, modifier = Modifier.size(24.dp)) },
                         label = { Text(t.title, fontSize = 11.sp) },
                     )
                 }
