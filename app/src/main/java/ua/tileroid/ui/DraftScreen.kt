@@ -133,7 +133,6 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         },
                     ),
                 )
-                Text(if (editor) "${dw}×${dh} т." else "${dw}×${dh} тайлів", fontSize = 12.sp, color = Color(0xFF9AA3AD))
             }
             if (sizeDialog) SizeDialog(dw, dh, sizes, onDismiss = { sizeDialog = false }) { w, h ->
                 sizeDialog = false
@@ -144,15 +143,6 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                     Modifier.fillMaxWidth().background(Color(0xFF16303A)).padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        when {
-                            s.mask != null && s.tileAligned -> "${s.count / 64} т. "
-                            s.mask != null -> "${s.count} пк "
-                            s.tileAligned -> "${s.w / 8}×${s.h / 8} т. "
-                            else -> "${s.w}×${s.h} пк "
-                        },
-                        fontSize = 12.sp, color = Color(0xFFB8E6F5),
-                    )
                     val fl = m.draftFloat
                     val step = if (fl != null) (if (fl.clip.tileAligned) 8 else 1)
                     else if (vm.draftSelMode == SelMode.TILES && s.tileAligned) 8 else 1
@@ -433,8 +423,23 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
 
         // --- кольори ---
         ColorStrip(vm)
-        Text(
-            if (m.draftFloat != null) "Тягни шматок пальцем • торкнись поза ним — закріпити"
+        // рядок стану: розмір полотна і виділення; підказка інструмента — кілька секунд після вибору
+        val sel = m.draftSel
+        val status = buildString {
+            append(if (editor) "Блок ${dw}×${dh} тайлів" else "Полотно ${dw}×${dh} тайлів")
+            if (sel != null) {
+                append(" • Виділено ")
+                append(
+                    when {
+                        sel.mask != null && sel.tileAligned -> "${sel.count / 64} тайлів"
+                        sel.mask != null -> "${sel.count} пікселів"
+                        sel.tileAligned -> "${sel.w / 8}×${sel.h / 8} тайлів"
+                        else -> "${sel.w}×${sel.h} пікселів"
+                    },
+                )
+            }
+        }
+        val toolHint = if (m.draftFloat != null) "Тягни шматок пальцем • торкнись поза ним — закріпити"
             else when (vm.draftTool) {
                 DraftTool.SELECT -> when (vm.draftSelMode) {
                     SelMode.TILES -> when {
@@ -449,8 +454,16 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                 DraftTool.PASTE -> "Торкнись тайла — туди ляже вставка з буфера"
                 DraftTool.HAND -> "Тягни полотно одним пальцем • два пальці — масштаб"
                 else -> "Один палець — інструмент • два пальці — масштаб і зсув"
-            },
-            fontSize = 11.sp, color = Color(0xFF9AA3AD), modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), maxLines = 1,
+            }
+        var showHint by remember { mutableStateOf(true) }
+        LaunchedEffect(vm.draftTool, vm.draftSelMode, vm.draftPasteMode, vm.draftSelAdd, vm.draftSelSub) {
+            showHint = true; kotlinx.coroutines.delay(3500); showHint = false
+        }
+        Text(
+            if (showHint || m.draftFloat != null) toolHint else status,
+            fontSize = 12.sp,
+            color = if (showHint || m.draftFloat != null) Color(0xFF9AA3AD) else Color(0xFFB8E6F5),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), maxLines = 1,
         )
     }
 }
