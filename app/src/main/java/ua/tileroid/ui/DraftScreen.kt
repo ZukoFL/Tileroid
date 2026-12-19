@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -469,9 +470,11 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
     }
 }
 
-/** Ряд кольорів поточної палітри для малювання. */
+/** Ряд кольорів поточної палітри для малювання (утримання кольору — змінити його). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ColorStrip(vm: AppVm) {
+    var editIndex by remember { mutableStateOf<Int?>(null) }
     val f = vm.fmt
     val pb = vm.palBase
     val count = minOf(f.colors, 256)
@@ -491,11 +494,13 @@ fun ColorStrip(vm: AppVm) {
                     Modifier.size(if (count <= 16) 30.dp else 26.dp)
                         .background(Color(vm.pal[(pb + i) and 0xFF]))
                         .border(if (vm.color == i) 3.dp else 1.dp, if (vm.color == i) Accent else Color(0x44FFFFFF))
-                        .clickable { vm.color = i },
+                        .combinedClickable(onClick = { vm.color = i }, onLongClick = { vm.color = i; editIndex = (pb + i) and 0xFF }),
                 )
             }
         }
     }
+    // утримання кольору — редактор кольору
+    editIndex?.let { idx -> ColorEditorDialog(vm, idx) { editIndex = null } }
 }
 
 private class SubItem(val icon: Int, val title: String, val hint: String, val selected: Boolean, val onClick: () -> Unit)

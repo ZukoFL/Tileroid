@@ -2,9 +2,10 @@ package ua.tileroid.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,8 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,19 +33,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ua.tileroid.AppVm
+import ua.tileroid.R
 import ua.tileroid.core.Pal
 import ua.tileroid.core.PalType
 import ua.tileroid.core.hex
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PaletteScreen(vm: AppVm) {
     val f = vm.fmt
     val pb = vm.palBase
     val sel = (pb + vm.color) and 0xFF
     val group = if (f.bpp >= 8) 256 else f.colors
+    var editIndex by remember { mutableStateOf<Int?>(null) }
+    var romDialog by remember { mutableStateOf<Boolean?>(null) } // false — завантажити, true — записати
 
     val openPal = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::openPaletteFile) }
     val savePal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
@@ -62,101 +70,134 @@ fun PaletteScreen(vm: AppVm) {
                                 if (i == sel) 3.dp else if (inGroup && f.bpp < 8) 1.dp else 0.dp,
                                 if (i == sel) Accent else Color(0xAAFFFFFF),
                             )
-                            .clickable { vm.selectSwatch(i) },
+                            .combinedClickable(
+                                onClick = { vm.selectSwatch(i) },
+                                onLongClick = { vm.selectSwatch(i); editIndex = i },
+                            ),
                     )
                 }
             }
         }
-        Hint("  Торкнись кольору, щоб вибрати його для малювання. Рамкою виділено поточний ряд палітри.")
 
-        ColorEditor(vm, sel)
-
-        LoadFromRom(vm, pb)
-
-        Section("Файли палітр") {
-            Hint("Відкриває .pal (JASC / CrystalTile2 / RIFF), .act, .gpl, а також «сирі» BGR555-палітри.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Btn("Відкрити файл") { openPal.launch(arrayOf("*/*")) }
-                Btn("Зберегти .pal") { savePal.launch("palette.pal") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OBtn("Сіра палітра") { vm.grayPalette() }
-                OBtn("Кольори NES (64)") { vm.loadPalette(Pal.NES_MASTER, 0); vm.toast("Завантажено 64 кольори NES у слоти 0–63") }
-            }
+        // --- кнопки ---
+        ScrollRow(center = true) {
+            IconBtn(R.drawable.ic_pal_load, "Завантажити палітру з ROM") { romDialog = false }
+            IconBtn(R.drawable.ic_pal_write, "Записати палітру в ROM") { romDialog = true }
+            IconBtn(R.drawable.ic_bar_open, "Відкрити файл палітри") { openPal.launch(arrayOf("*/*")) }
+            IconBtn(R.drawable.ic_bar_save, "Зберегти .pal") { savePal.launch("palette.pal") }
+            IconMenuBtn(
+                R.drawable.ic_tool_sel_color, "Стандартні палітри",
+                listOf(
+                    MenuItem("Сіра палітра") { vm.grayPalette() },
+                    MenuItem("Кольори NES (64)") { vm.loadPalette(Pal.NES_MASTER, 0); vm.toast("Завантажено 64 кольори NES у слоти 0–63") },
+                ),
+            )
         }
+        val c = vm.pal[sel]
+        Text(
+            "Колір №$sel • #%06X • BGR555 0x${hex(Pal.toBgr555(c), 4)}".format(c and 0xFFFFFF),
+            fontSize = 12.sp, color = Color(0xFFB8E6F5), textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+        Hint(
+            "  Торкнись кольору — малювати ним; утримуй — змінити колір. Рамкою виділено поточний ряд палітри.\n" +
+                "  Значки: завантажити з ROM, записати в ROM, відкрити файл (.pal JASC / CrystalTile2 / RIFF, .act, .gpl), зберегти .pal, стандартні палітри.",
+        )
     }
+
+    editIndex?.let { i -> ColorEditorDialog(vm, i) { editIndex = null } }
+    romDialog?.let { write -> RomPaletteDialog(vm, write) { romDialog = null } }
 }
 
+/** Редактор одного кольору палітри (відкривається утриманням кольору). */
 @Composable
-private fun ColorEditor(vm: AppVm, sel: Int) {
-    val c = vm.pal[sel]
+fun ColorEditorDialog(vm: AppVm, index: Int, onDismiss: () -> Unit) {
+    val c = vm.pal[index]
     var hexText by remember { mutableStateOf("") }
-    LaunchedEffect(sel, c) { hexText = "%06X".format(c and 0xFFFFFF) }
-    Section("Колір №$sel") {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(56.dp).background(Color(c)).border(1.dp, Color.White))
-            Column {
-                Text("RGB: ${Pal.r(c)}, ${Pal.g(c)}, ${Pal.b(c)}", fontSize = 13.sp)
-                Text("BGR555: 0x${hex(Pal.toBgr555(c), 4)}  (у ROM: ${hex(Pal.toBgr555(c) and 255, 2)} ${hex(Pal.toBgr555(c) shr 8, 2)})", fontSize = 13.sp, style = Mono)
+    LaunchedEffect(index, c) { hexText = "%06X".format(c and 0xFFFFFF) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Колір №$index") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(52.dp).background(Color(c)).border(1.dp, Color.White))
+                    Column {
+                        Text("RGB: ${Pal.r(c)}, ${Pal.g(c)}, ${Pal.b(c)}", fontSize = 13.sp)
+                        Text(
+                            "BGR555: 0x${hex(Pal.toBgr555(c), 4)} (у ROM: ${hex(Pal.toBgr555(c) and 255, 2)} ${hex(Pal.toBgr555(c) shr 8, 2)})",
+                            style = Mono.copy(fontSize = 12.sp),
+                        )
+                    }
+                }
+                // повзунки по 32 рівні — як на GBA / NDS / SNES
+                listOf("R" to 16, "G" to 8, "B" to 0).forEach { (name, sh) ->
+                    val v = ((c shr sh) and 255) * 31 / 255
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("$name ${v.toString().padStart(2)}", style = Mono, modifier = Modifier.width(44.dp))
+                        Slider(
+                            value = v.toFloat(), valueRange = 0f..31f, steps = 30,
+                            onValueChange = { nv ->
+                                val x = (nv.toInt() * 255 + 15) / 31
+                                vm.setPalColor(index, (c and (255 shl sh).inv()) or (x shl sh) or (0xFF shl 24))
+                            },
+                            modifier = Modifier.weight(1f).height(32.dp),
+                        )
+                    }
+                }
+                Field(hexText, { hexText = it }, "HEX RRGGBB", Modifier.fillMaxWidth(), hexKeyboard = true) {
+                    hexText.removePrefix("#").toIntOrNull(16)?.let { vm.setPalColor(index, it or (0xFF shl 24)) }
+                }
             }
-        }
-        // повзунки по 32 рівні — як на GBA / NDS / SNES
-        listOf("R" to 16, "G" to 8, "B" to 0).forEach { (name, sh) ->
-            val v = ((c shr sh) and 255) * 31 / 255
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("$name ${v.toString().padStart(2)}", style = Mono, modifier = Modifier.width(44.dp))
-                Slider(
-                    value = v.toFloat(), valueRange = 0f..31f, steps = 30,
-                    onValueChange = { nv ->
-                        val x = (nv.toInt() * 255 + 15) / 31
-                        val nc = (c and (255 shl sh).inv()) or (x shl sh) or (0xFF shl 24)
-                        vm.setPalColor(sel, nc)
-                    },
-                    modifier = Modifier.weight(1f).height(32.dp),
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                hexText.removePrefix("#").toIntOrNull(16)?.let { vm.setPalColor(index, it or (0xFF shl 24)) }
+                onDismiss()
+            }) { Text("Готово") }
+        },
+    )
+}
+
+/** Завантаження палітри з ROM або запис у ROM. */
+@Composable
+private fun RomPaletteDialog(vm: AppVm, write: Boolean, onDismiss: () -> Unit) {
+    var addr by remember { mutableIntStateOf(vm.cursor) }
+    var type by remember {
+        mutableStateOf(if (vm.info?.system?.contains("Genesis") == true) PalType.MD else if (vm.fmtId == "2nes") PalType.NES else PalType.BGR555)
+    }
+    var count by remember { mutableIntStateOf(16) }
+    val at = if (count >= 256) 0 else vm.palBase
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (write) "Записати палітру в ROM" else "Завантажити палітру з ROM") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HexAddrField(addr, "Адреса", Modifier.width(110.dp)) { addr = it }
+                    OBtn("Курсор") { addr = vm.cursor }
+                    OBtn("Екран") { addr = vm.offset }
+                }
+                ScrollRow {
+                    Dropdown("", PalType.entries, type, { it.title }) { type = it }
+                }
+                ScrollRow {
+                    Text("Кольорів:", fontSize = 13.sp)
+                    listOf(4, 16, 32, 256).forEach { v -> if (v == count) Btn("$v") {} else OBtn("$v") { count = v } }
+                }
+                Hint(
+                    (if (write) "Візьму $count кольорів зі слота №$at і запишу ${count * type.bytesPerColor} байтів у 0x${hex(addr)}."
+                    else "Кольори ляжуть у слоти з №$at.") +
+                        "\nGBA/NDS: 32 байти на 16 кольорів (BGR555). NES: байти-номери кольорів, по 4 на ряд.",
                 )
             }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Field(hexText, { hexText = it }, "HEX RRGGBB", Modifier.width(150.dp), hexKeyboard = true) {
-                hexText.removePrefix("#").toIntOrNull(16)?.let { vm.setPalColor(sel, it or (0xFF shl 24)) }
-            }
-            OBtn("Застосувати") {
-                hexText.removePrefix("#").toIntOrNull(16)?.let { vm.setPalColor(sel, it or (0xFF shl 24)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LoadFromRom(vm: AppVm, pb: Int) {
-    var addr by remember { mutableIntStateOf(vm.cursor) }
-    var type by remember { mutableStateOf(if (vm.info?.system?.contains("Genesis") == true) PalType.MD else if (vm.fmtId == "2nes") PalType.NES else PalType.BGR555) }
-    var count by remember { mutableIntStateOf(16) }
-    Section("Палітра в ROM") {
-        Hint(
-            "Палітра GBA/NDS — це 32 байти на 16 кольорів (BGR555). У NES — 32 байти-номери кольорів " +
-                "(по 4 на ряд). Торкнись тайла на вкладці «Тайли», щоб поставити туди курсор, і натисни «З курсора».",
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HexAddrField(addr, "Адреса", Modifier.width(130.dp)) { addr = it }
-            OBtn("З курсора") { addr = vm.cursor }
-            OBtn("З екрана") { addr = vm.offset }
-        }
-        ScrollRow {
-            Dropdown("", PalType.entries, type, { it.title }) { type = it }
-            Dropdown("К-сть: ", listOf(4, 16, 32, 256), count, { "$it" }) { count = it }
-        }
-        val at = if (count >= 256) 0 else pb
-        Hint("Кольори ляжуть у слоти з №$at.")
-        ScrollRow {
-            Btn("Завантажити") { vm.loadPalFromBuf(addr, count, type, at) }
-            Btn("Записати в ROM") {
-                vm.confirm = ua.tileroid.Confirm(
-                    "Записати палітру?",
-                    "$count кольорів зі слота №$at будуть записані в ROM за адресою 0x${hex(addr)} (${count * type.bytesPerColor} байтів).",
-                    "Записати",
-                ) { vm.writePalToBuf(addr, at, count, type) }
-            }
-        }
-    }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (write) vm.writePalToBuf(addr, at, count, type) else vm.loadPalFromBuf(addr, count, type, at)
+                onDismiss()
+            }) { Text(if (write) "Записати" else "Завантажити") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Скасувати") } },
+    )
 }
