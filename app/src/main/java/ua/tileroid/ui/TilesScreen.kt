@@ -19,6 +19,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -42,18 +48,24 @@ fun TilesScreen(vm: AppVm) {
     val buf = vm.buf ?: return
     val f = vm.fmt
     val bpt = f.bytesPerTile
+    var colsDialog by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         // --- налаштування перегляду ---
         Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
             ScrollRow {
                 Dropdown("", Formats.all, f, { it.title }) { vm.setFormat(it.id) }
-                OBtn("−") { if (vm.cols > 1) vm.cols-- }
-                Text("${vm.cols} у ряд", fontSize = 13.sp)
-                OBtn("+") { if (vm.cols < 64) vm.cols++ }
+                OBtn("${vm.cols} у ряд ▾") { colsDialog = true }
                 if (vm.selMode) Btn("✓ Виділення") { vm.selMode = false; vm.pasteMode = false; vm.sel = null }
                 else OBtn("Виділити") { vm.selMode = true }
-                OBtn("Блок ${vm.block}×${vm.block}") { vm.block = when (vm.block) { 1 -> 2; 2 -> 4; else -> 1 } }
-                OBtn(if (vm.grid) "Сітка ✓" else "Сітка") { vm.grid = !vm.grid }
+                IconMenuBtn(
+                    R.drawable.ic_cv_view, "Вигляд",
+                    listOf(
+                        MenuItem("Сітка", R.drawable.ic_cv_grid, checked = vm.grid) { vm.grid = !vm.grid },
+                        MenuItem("Блок редактора 1×1", checked = vm.block == 1) { vm.block = 1 },
+                        MenuItem("Блок редактора 2×2", checked = vm.block == 2) { vm.block = 2 },
+                        MenuItem("Блок редактора 4×4", checked = vm.block == 4) { vm.block = 4 },
+                    ),
+                )
                 if (f.bpp < 8) {
                     val maxRow = 256 / f.colors - 1
                     OBtn("◀") { vm.palRow = if (vm.palRow > 0) vm.palRow - 1 else maxRow }
@@ -67,12 +79,8 @@ fun TilesScreen(vm: AppVm) {
         }
         if (vm.selMode) SelectionBar(vm) { savePng.launch("tiles_${hex(vm.activeSel?.origin ?: vm.offset)}.png") }
         val page = vm.cols * vm.viewRows * bpt
-        OffsetBar(
-            vm, listOf(
-                "−1Б" to -1, "+1Б" to 1, "−тайл" to -bpt, "+тайл" to bpt,
-                "−ряд" to -vm.cols * bpt, "+ряд" to vm.cols * bpt, "−стор" to -page, "+стор" to page,
-            ),
-        )
+        OffsetBar(vm, listOf("байт" to 1, "тайл" to bpt, "ряд" to vm.cols * bpt, "сторінка" to page))
+        if (colsDialog) ColsDialog(vm.cols, onDismiss = { colsDialog = false }) { vm.cols = it; colsDialog = false }
         // --- сітка тайлів ---
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
             val density = LocalDensity.current
@@ -197,8 +205,15 @@ private fun SelectionBar(vm: AppVm, onPng: () -> Unit) {
             IconBtn(R.drawable.ic_sel_cut, "Вирізати", enabled = s != null) { vm.copySel(cut = true) }
             IconBtn(R.drawable.ic_sel_paste, "Вставити", enabled = c != null, active = vm.pasteMode) { vm.pasteMode = !vm.pasteMode }
             IconBtn(R.drawable.ic_sel_edit, "Редагувати", enabled = s != null) { vm.editSel() }
-            IconBtn(R.drawable.ic_sel_flip, "Дзеркало", enabled = s != null) { vm.flipSel(true) }
-            IconBtn(R.drawable.ic_sel_flip, "Перевернути", enabled = s != null, rotate = 90f) { vm.flipSel(false) }
+            IconMenuBtn(
+                R.drawable.ic_sel_flip, "Віддзеркалити / повернути", enabled = s != null,
+                items = listOf(
+                    MenuItem("Віддзеркалити по горизонталі", R.drawable.ic_sel_flip) { vm.flipSel(true) },
+                    MenuItem("Віддзеркалити по вертикалі", R.drawable.ic_sel_flip, rotate = 90f) { vm.flipSel(false) },
+                    MenuItem("Повернути на 90° вправо", R.drawable.ic_rot_cw) { vm.rotateSel(true) },
+                    MenuItem("Повернути на 90° вліво", R.drawable.ic_rot_ccw) { vm.rotateSel(false) },
+                ),
+            )
             IconBtn(
                 R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", enabled = s != null,
                 badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF]),
@@ -208,4 +223,27 @@ private fun SelectionBar(vm: AppVm, onPng: () -> Unit) {
             IconBtn(R.drawable.ic_sel_deselect, "Закрити панель виділення") { vm.sel = null; vm.pasteMode = false; vm.selMode = false }
         }
     }
+}
+
+/** Скільки тайлів показувати в ряду. */
+@Composable
+private fun ColsDialog(c0: Int, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
+    var c by remember { mutableStateOf(c0) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Тайлів у ряду") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OBtn("−") { if (c > 1) c-- }
+                    Text("$c", fontSize = 22.sp, color = Accent)
+                    OBtn("+") { if (c < 64) c++ }
+                }
+                ScrollRow { listOf(1, 2, 4, 8, 16, 32, 64).forEach { v -> if (v == c) Btn("$v") {} else OBtn("$v") { c = v } } }
+                Hint("Більше тайлів у ряду — дрібніше видно. Для спрайтів часто зручно 2, 4 або 8.")
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { onApply(c) }) { Text("Готово") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Скасувати") } },
+    )
 }

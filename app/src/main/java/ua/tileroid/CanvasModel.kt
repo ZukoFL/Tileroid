@@ -67,6 +67,29 @@ class CanvasModel(
         applyFloat(f)
     }
 
+    /** Повертає виділене на 90° (рамка лишається в тому ж лівому верхньому куті). */
+    fun draftRotate(clockwise: Boolean) {
+        commitFloat()
+        val s = draftSel ?: return
+        val data = draft.region(s.x, s.y, s.w, s.h)
+        val nw = s.h; val nh = s.w
+        fun src(i: Int): Int {
+            val x = i % nw; val y = i / nw
+            return if (clockwise) (s.h - 1 - x) * s.w + y else x * s.w + (s.w - 1 - y)
+        }
+        val rd = IntArray(nw * nh) { data[src(it)] }
+        val rm = s.mask?.let { m -> BooleanArray(nw * nh) { m[src(it)] } }
+        // обрізаємо, якщо поворот виходить за край полотна
+        val cw = minOf(nw, draft.pw - s.x); val ch = minOf(nh, draft.ph - s.y)
+        val cd = IntArray(cw * ch) { rd[(it / cw) * nw + it % cw] }
+        val cm = if (rm != null || cw < nw || ch < nh) BooleanArray(cw * ch) { rm?.get((it / cw) * nw + it % cw) ?: true } else null
+        draft.snapshot()
+        draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask)
+        draft.putRegion(s.x, s.y, cw, ch, cd, cm)
+        draftSel = DraftSel(s.x, s.y, cw, ch, cm, maskByTiles = s.tileAligned)
+        draftChanged()
+    }
+
     /** Робить виділене «плаваючим»: його можна тягнути пальцем, а на старому місці лишається колір 0. */
     fun liftSelection() {
         commitFloat()

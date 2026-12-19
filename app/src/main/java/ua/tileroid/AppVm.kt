@@ -199,6 +199,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var draftSelAdd by mutableStateOf(false)
     /** Режим «відняти від виділення»: нове виділення вирізається з наявного. */
     var draftSelSub by mutableStateOf(false)
+    /** Крок кнопок ◀ ▶ на вкладці «Тайли»: 0 байт, 1 тайл, 2 ряд, 3 сторінка. */
+    var stepIdx by mutableIntStateOf(2)
     var draftGrid by mutableStateOf(true)
 
     /** Нотатник: збережені чернетки (файли в пам'яті програми). */
@@ -506,6 +508,23 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             out.add(IntArray(64) { k ->
                 val x = k % 8; val y = k / 8
                 if (horizontal) t[y * 8 + 7 - x] else t[(7 - y) * 8 + x]
+            })
+        }
+        writeTiles(s, out)
+    }
+
+    /** Поворот виділених тайлів ROM на 90° (лише квадратне виділення: інакше не влізе в те саме місце). */
+    fun rotateSel(clockwise: Boolean) {
+        val s = activeSel ?: return
+        if (s.w != s.h) { toast("Повернути можна лише квадратне виділення (наприклад 2×2)"); return }
+        val n = s.w
+        val src = readSel(s)
+        val out = ArrayList<IntArray>()
+        for (j in 0 until n) for (i in 0 until n) {
+            val t = if (clockwise) src[(n - 1 - i) * n + j] else src[i * n + (n - 1 - j)]
+            out.add(IntArray(64) { k ->
+                val x = k % 8; val y = k / 8
+                if (clockwise) t[(7 - x) * 8 + y] else t[x * 8 + (7 - y)]
             })
         }
         writeTiles(s, out)

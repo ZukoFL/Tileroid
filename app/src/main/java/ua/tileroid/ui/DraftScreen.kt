@@ -95,9 +95,13 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
             ScrollRow {
                 IconBtn(R.drawable.ic_bar_undo, "Скасувати") { m.draftUndo() }
                 IconBtn(R.drawable.ic_bar_redo, "Повторити") { m.draftRedo() }
-                IconBtn(R.drawable.ic_cv_grid, "Сітка", active = vm.draftGrid) { vm.draftGrid = !vm.draftGrid }
-                IconBtn(R.drawable.ic_cv_fit, "Вмістити") { m.draftScale = 0f }
-                if (!editor) IconBtn(R.drawable.ic_cv_size, "Розмір полотна") { sizeDialog = true }
+                IconMenuBtn(
+                    R.drawable.ic_cv_view, "Вигляд",
+                    listOf(
+                        MenuItem("Сітка", R.drawable.ic_cv_grid, checked = vm.draftGrid) { vm.draftGrid = !vm.draftGrid },
+                        MenuItem("Вмістити в екран", R.drawable.ic_cv_fit) { m.draftScale = 0f },
+                    ),
+                )
                 // PNG: одна кнопка з вибором імпорту / експорту (у редакторі — лише експорт)
                 Box {
                     IconBtn(R.drawable.ic_sel_png, "PNG") {
@@ -116,13 +120,19 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         )
                     }
                 }
-                IconBtn(R.drawable.ic_cv_clear, "Очистити") {
-                    vm.confirm = Confirm(
-                        if (editor) "Очистити блок?" else "Очистити чернетку?",
-                        if (editor) "Усі тайли блоку заповняться кольором 0. Скасувати можна кнопкою ↶." else "Усе полотно заповниться кольором 0. Скасувати можна кнопкою ↶.",
-                        "Очистити",
-                    ) { m.draftClear() }
-                }
+                IconMenuBtn(
+                    R.drawable.ic_cv_size, "Полотно",
+                    listOfNotNull(
+                        if (!editor) MenuItem("Розмір полотна…", R.drawable.ic_cv_size) { sizeDialog = true } else null,
+                        MenuItem(if (editor) "Очистити блок" else "Очистити полотно", R.drawable.ic_cv_clear) {
+                            vm.confirm = Confirm(
+                                if (editor) "Очистити блок?" else "Очистити чернетку?",
+                                if (editor) "Усі тайли блоку заповняться кольором 0. Скасувати можна кнопкою ↶." else "Усе полотно заповниться кольором 0. Скасувати можна кнопкою ↶.",
+                                "Очистити",
+                            ) { m.draftClear() }
+                        },
+                    ),
+                )
                 Text(if (editor) "${dw}×${dh} т." else "${dw}×${dh} тайлів", fontSize = 12.sp, color = Color(0xFF9AA3AD))
             }
             if (sizeDialog) SizeDialog(dw, dh, sizes, onDismiss = { sizeDialog = false }) { w, h ->
@@ -148,21 +158,30 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                     else if (vm.draftSelMode == SelMode.TILES && s.tileAligned) 8 else 1
                     ScrollRow {
                         if (fl != null) IconBtn(R.drawable.ic_sel_done, "Готово", active = true) { m.commitFloat() }
-                        IconBtn(R.drawable.ic_sel_add, "Додати до виділення", active = vm.draftSelAdd) {
-                            vm.draftSelAdd = !vm.draftSelAdd
-                            if (vm.draftSelAdd) { vm.draftSelSub = false; vm.draftTool = DraftTool.SELECT }
-                            vm.toast(if (vm.draftSelAdd) "Додавання: нові виділення приєднуються до наявного" else "Додавання вимкнено")
-                        }
-                        IconBtn(R.drawable.ic_sel_sub, "Відняти від виділення", active = vm.draftSelSub) {
-                            vm.draftSelSub = !vm.draftSelSub
-                            if (vm.draftSelSub) { vm.draftSelAdd = false; vm.draftTool = DraftTool.SELECT }
-                            vm.toast(if (vm.draftSelSub) "Віднімання: нові виділення вирізаються з наявного" else "Віднімання вимкнено")
+                        // режим виділення: звичайне → додати → відняти → звичайне
+                        IconBtn(
+                            when { vm.draftSelAdd -> R.drawable.ic_sel_add; vm.draftSelSub -> R.drawable.ic_sel_sub; else -> R.drawable.ic_tool_sel_px },
+                            "Режим виділення", active = vm.draftSelAdd || vm.draftSelSub,
+                        ) {
+                            when {
+                                vm.draftSelAdd -> { vm.draftSelAdd = false; vm.draftSelSub = true; vm.toast("Віднімання: нові виділення вирізаються з наявного") }
+                                vm.draftSelSub -> { vm.draftSelSub = false; vm.toast("Звичайне виділення: нове замінює старе") }
+                                else -> { vm.draftSelAdd = true; vm.toast("Додавання: нові виділення приєднуються до наявного") }
+                            }
+                            if (vm.draftSelAdd || vm.draftSelSub) vm.draftTool = DraftTool.SELECT
                         }
                         IconBtn(R.drawable.ic_sel_copy, "Копіювати") { m.draftCopy() }
                         IconBtn(R.drawable.ic_sel_cut, "Вирізати") { m.draftCopy(cut = true) }
                         IconBtn(R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF])) { m.draftFillSel() }
-                        IconBtn(R.drawable.ic_sel_flip, "Дзеркало") { m.draftFlip(true) }
-                        IconBtn(R.drawable.ic_sel_flip, "Перевернути", rotate = 90f) { m.draftFlip(false) }
+                        IconMenuBtn(
+                            R.drawable.ic_sel_flip, "Віддзеркалити / повернути",
+                            listOf(
+                                MenuItem("Віддзеркалити по горизонталі", R.drawable.ic_sel_flip) { m.draftFlip(true) },
+                                MenuItem("Віддзеркалити по вертикалі", R.drawable.ic_sel_flip, rotate = 90f) { m.draftFlip(false) },
+                                MenuItem("Повернути на 90° вправо", R.drawable.ic_rot_cw) { m.draftRotate(true) },
+                                MenuItem("Повернути на 90° вліво", R.drawable.ic_rot_ccw) { m.draftRotate(false) },
+                            ),
+                        )
                         IconBtn(R.drawable.ic_tool_paste_move, "Перемістити пальцем", active = fl != null) {
                             if (fl == null) m.liftSelection() else m.commitFloat()
                         }

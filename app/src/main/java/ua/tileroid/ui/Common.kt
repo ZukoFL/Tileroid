@@ -197,6 +197,32 @@ fun IconBtn(
     }
 }
 
+/** Пункт меню кнопки-значка. checked != null — показує галочку (перемикач). */
+class MenuItem(
+    val text: String, val icon: Int? = null, val rotate: Float = 0f,
+    val checked: Boolean? = null, val enabled: Boolean = true, val onClick: () -> Unit,
+)
+
+/** Кругла кнопка-значок, що відкриває меню з вибором. */
+@Composable
+fun IconMenuBtn(icon: Int, label: String, items: List<MenuItem>, enabled: Boolean = true, active: Boolean = false, rotate: Float = 0f) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconBtn(icon, label, enabled = enabled, active = active, rotate = rotate) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            items.forEach { item ->
+                DropdownMenuItem(
+                    text = { Text(item.text, fontSize = 15.sp) },
+                    enabled = item.enabled,
+                    leadingIcon = item.icon?.let { ic -> { Icon(painterResource(ic), null, modifier = Modifier.size(22.dp).rotate(item.rotate)) } },
+                    trailingIcon = item.checked?.let { c -> { Text(if (c) "✓" else "", color = Accent, fontSize = 18.sp) } },
+                    onClick = { open = false; item.onClick() },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun <T> Hits(items: List<T>, row: @Composable (T) -> Unit) {
     if (items.isEmpty()) return
@@ -210,12 +236,14 @@ fun <T> Hits(items: List<T>, row: @Composable (T) -> Unit) {
 @Composable
 fun OffsetBar(vm: AppVm, steps: List<Pair<String, Int>>) {
     val b = vm.buf ?: return
+    val idx = vm.stepIdx.coerceIn(0, steps.size - 1)
+    val (stepName, step) = steps[idx]
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             HexAddrField(vm.offset, "Адреса", Modifier.width(118.dp)) { vm.goto(it) }
-            ScrollRow {
-                steps.forEach { (t, d) -> OBtn(t) { vm.move(d) } }
-            }
+            IconBtn(ua.tileroid.R.drawable.ic_sel_left, "Назад на $stepName") { vm.move(-step) }
+            Dropdown("Крок: ", steps.indices.toList(), idx, { steps[it].first }) { vm.stepIdx = it }
+            IconBtn(ua.tileroid.R.drawable.ic_sel_right, "Вперед на $stepName") { vm.move(step) }
         }
         if (b.size > 1) {
             Slider(
