@@ -99,14 +99,13 @@ fun TilesScreen(vm: AppVm) {
                                 when {
                                     vm.pasteMode -> vm.pasteAt(tx, ty)
                                     vm.selMode -> vm.selectRect(tx, ty, tx, ty)
-                                    else -> vm.openEditor(tx, ty)
+                                    else -> vm.cursor = vm.offset + (ty * cols + tx) * bpt
                                 }
                             },
                             onLongPress = { p ->
-                                val tx = (p.x / tilePx).toInt(); val ty = (p.y / tilePx).toInt()
-                                val off = vm.offset + (ty * cols + tx) * bpt
-                                vm.cursor = off
-                                vm.toast("Курсор: 0x${hex(off)} (тайл ${ty * cols + tx})")
+                                val tx = (p.x / tilePx).toInt().coerceIn(0, cols - 1)
+                                val ty = (p.y / tilePx).toInt().coerceIn(0, rows - 1)
+                                if (!vm.pasteMode) vm.openEditor(tx, ty)
                             },
                         )
                     }
@@ -167,14 +166,13 @@ fun TilesScreen(vm: AppVm) {
                 }
             }
         }
-        val tileNo = vm.offset / bpt
         val hint = when {
             vm.pasteMode -> "Торкнись тайла — туди ляже лівий верхній кут вставки"
             vm.selMode -> "Проведи пальцем, щоб виділити прямокутник • гортай кнопками або повзунком"
-            else -> "торкнись — малювати, утримуй — курсор, тягни — гортати"
+            else -> "торкнись — курсор, утримуй — малювати, тягни — гортати"
         }
         Text(
-            "0x${hex(vm.offset)} / 0x${hex(buf.size)} • тайл $tileNo • $hint",
+            "0x${hex(vm.offset)} / 0x${hex(buf.size)} • курсор 0x${hex(vm.cursor)} • $hint",
             fontSize = 11.sp, color = Color(0xFF9AA3AD), modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             maxLines = 1,
         )

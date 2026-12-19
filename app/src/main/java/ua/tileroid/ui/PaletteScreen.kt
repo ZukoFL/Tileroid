@@ -135,7 +135,7 @@ private fun LoadFromRom(vm: AppVm, pb: Int) {
     Section("Палітра в ROM") {
         Hint(
             "Палітра GBA/NDS — це 32 байти на 16 кольорів (BGR555). У NES — 32 байти-номери кольорів " +
-                "(по 4 на ряд). Утримуй тайл, щоб поставити туди курсор, і натисни «З курсора».",
+                "(по 4 на ряд). Торкнись тайла на вкладці «Тайли», щоб поставити туди курсор, і натисни «З курсора».",
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HexAddrField(addr, "Адреса", Modifier.width(130.dp)) { addr = it }
