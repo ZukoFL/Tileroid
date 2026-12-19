@@ -82,58 +82,8 @@ fun ToolsScreen(vm: AppVm) {
             }
         }
 
-        // ---------- Стиснення ----------
-        CompressionSection(vm)
-
         // ---------- NDS ----------
         if (Nds.isNds(r)) NdsFiles(vm)
-
-        // ---------- Вказівники ----------
-        Section("Пошук вказівників") {
-            Hint("Знаходить місця в ROM, які «показують» на адресу — щоб перенести текст чи графіку в інше місце.")
-            var target by remember { mutableIntStateOf(vm.cursor) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                HexAddrField(target, "На адресу", Modifier.width(130.dp)) { target = it }
-                OBtn("З курсора") { target = vm.cursor }
-                OBtn("З екрана") { target = vm.offset }
-            }
-            Dropdown("", PtrMode.entries, vm.ptrMode, { it.title }) { vm.ptrMode = it }
-            Text("Шукатиму значення: 0x${hex(vm.ptrMode.value(target), vm.ptrMode.bytes * 2)}", fontSize = 12.sp, style = Mono)
-            Btn("Шукати") { vm.findPointers(target) }
-            Hits(vm.ptrHits.take(100)) { o ->
-                Text("Вказівник у 0x${hex(o)}", style = Mono, modifier = Modifier.clickable { vm.cursor = o; vm.goto(o); vm.toast("Курсор на вказівнику 0x${hex(o)}") }.padding(4.dp))
-            }
-        }
-
-        // ---------- Тайлмапа ----------
-        Section("Тайлмапа (екран з тайлів)") {
-            Hint("Збирає картинку з тайлів за мапою — так виглядають титульні екрани, фони, меню. Тайли беруться в поточному форматі й палітрі.")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Field(vm.tmMap, { vm.tmMap = it }, "Адреса мапи", Modifier.weight(1f), hexKeyboard = true)
-                Field(vm.tmTiles, { vm.tmTiles = it }, "Адреса тайлів", Modifier.weight(1f), hexKeyboard = true)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Field(vm.tmW, { vm.tmW = it }, "Ширина", Modifier.width(90.dp), number = true)
-                Field(vm.tmH, { vm.tmH = it }, "Висота", Modifier.width(90.dp), number = true)
-                Text("у тайлах", fontSize = 12.sp)
-            }
-            ScrollRow {
-                Dropdown("", Tilemap.Kind.entries, vm.tmKind, { it.title }) { vm.tmKind = it }
-                OBtn("Мапа = курсор") { vm.tmMap = hex(vm.cursor) }
-                OBtn("Тайли = екран") { vm.tmTiles = hex(vm.offset) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Btn("Показати") { vm.renderTilemap() }
-                OBtn("Зберегти PNG", enabled = vm.tmImage != null) { tmOut.launch("tilemap.png") }
-            }
-            vm.tmImage?.let { bmp ->
-                val img = remember(bmp) { bmp.asImageBitmap() }
-                Image(
-                    img, null, filterQuality = FilterQuality.None, contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height).background(Color.Black),
-                )
-            }
-        }
 
         // ---------- Картинки ----------
         Section("Картинки PNG") {
@@ -182,43 +132,6 @@ private fun appVersion(): String {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     return remember {
         try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
-    }
-}
-
-@Composable
-private fun CompressionSection(vm: AppVm) {
-    var addr by remember { mutableIntStateOf(vm.offset) }
-    var align by remember { mutableIntStateOf(4) }
-    var types by remember { mutableStateOf(setOf(CompType.LZ10, CompType.LZ11)) }
-    Section("Стиснення LZ77 / RLE") {
-        Hint(
-            "Багато графіки в GBA і NDS стиснуто. Розпакуй блок — і він відкриється у вкладці «Тайли». " +
-                "Після редагування натисни «Запакувати й записати» вгорі екрана.",
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            HexAddrField(addr, "Адреса блоку", Modifier.width(130.dp)) { addr = it }
-            OBtn("З екрана") { addr = vm.offset }
-            OBtn("З курсора") { addr = vm.cursor }
-        }
-        Btn("Розпакувати", enabled = vm.lz == null) { vm.openLz(addr) }
-        Text("Пошук стиснутих блоків у всьому ROM:", fontSize = 13.sp)
-        ScrollRow {
-            CompType.entries.forEach { t ->
-                val on = t in types
-                OBtn((if (on) "✓ " else "") + t.title.substringBefore(" —")) { types = if (on) types - t else types + t }
-            }
-        }
-        ScrollRow {
-            Text("Вирівнювання:", fontSize = 13.sp)
-            listOf(1, 2, 4).forEach { a -> if (align == a) Btn("$a") {} else OBtn("$a") { align = a } }
-        }
-        Btn("Шукати", enabled = types.isNotEmpty() && vm.lz == null) { vm.scanCompressed(types, align) }
-        Hits(vm.compHits.take(200)) { h ->
-            Text(
-                "0x${hex(h.off)}  ${h.type.name}  ${h.compSize} → ${h.size} Б",
-                style = Mono, modifier = Modifier.fillMaxWidth().clickable { vm.openLz(h.off) }.padding(4.dp),
-            )
-        }
     }
 }
 

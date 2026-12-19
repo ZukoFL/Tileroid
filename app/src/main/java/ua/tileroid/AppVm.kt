@@ -799,9 +799,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
                 toast("Палітру ${f.path} завантажено (${n.count} кольорів)")
             }
             is Nitro.Screen -> {
-                tmMap = hex(n.dataOff); tmW = (n.widthPx / 8).toString(); tmH = (n.heightPx / 8).toString()
-                tmKind = Tilemap.Kind.GBA16; cursor = n.dataOff
-                toast("Мапу ${f.path} підставлено в розділ «Тайлмапа». Вкажи там адресу тайлів")
+                goto(n.dataOff); cursor = n.dataOff
+                toast("${f.path} — це тайлмапа (NSCR), а не графіка: 0x${hex(n.dataOff)}")
             }
             is Nitro.Archive -> { narc = f to n.files; toast("Архів ${f.path}: ${n.files.size} файлів") }
             is Nitro.Compressed -> openLz(f.start)

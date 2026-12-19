@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,7 +41,8 @@ fun EditorScreen(vm: AppVm, t: EditorTarget) {
             OBtn("▶") { vm.startEditor(shift(vm, t, 1)) }
             Btn("Готово") { vm.closeEditor() }
         }
-        CanvasScreen(vm, m, editor = true)
+        // key(m): для нового блоку — нове полотно (інакше екран тримав би старе)
+        key(m) { CanvasScreen(vm, m, editor = true) }
     }
 }
 
