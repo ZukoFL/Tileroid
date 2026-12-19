@@ -3,6 +3,8 @@ package ua.tileroid.core
 /** Графічний формат тайла 8×8. get/set працюють з масивом байтів, b — початок тайла. */
 abstract class TileFormat(val id: String, val title: String, val bpp: Int, val bytesPerTile: Int) {
     val colors: Int get() = 1 shl bpp
+    /** Коротка назва для кнопки: «4bpp GBA», «2bpp NES», «1bpp моно». */
+    val short: String get() = title.replace(" — ", " ").substringBefore(" /").substringBefore(" (")
     abstract fun get(d: ByteArray, b: Int, x: Int, y: Int): Int
     abstract fun set(d: ByteArray, b: Int, x: Int, y: Int, v: Int)
     override fun toString() = title

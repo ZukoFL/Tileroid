@@ -19,6 +19,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -49,14 +54,17 @@ fun TilesScreen(vm: AppVm) {
     val f = vm.fmt
     val bpt = f.bytesPerTile
     var colsDialog by remember { mutableStateOf(false) }
+    var palDialog by remember { mutableStateOf(false) }
+    var bmDialog by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         // --- налаштування перегляду ---
         Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
             ScrollRow {
-                Dropdown("", Formats.all, f, { it.title }) { vm.setFormat(it.id) }
+                FormatButton(vm)
                 OBtn("${vm.cols} у ряд ▾") { colsDialog = true }
-                if (vm.selMode) Btn("✓ Виділення") { vm.selMode = false; vm.pasteMode = false; vm.sel = null }
-                else OBtn("Виділити") { vm.selMode = true }
+                IconBtn(R.drawable.ic_tool_sel_px, "Виділення", active = vm.selMode) {
+                    if (vm.selMode) { vm.selMode = false; vm.pasteMode = false; vm.sel = null } else vm.selMode = true
+                }
                 IconMenuBtn(
                     R.drawable.ic_cv_view, "Вигляд",
                     listOf(
@@ -66,12 +74,7 @@ fun TilesScreen(vm: AppVm) {
                         MenuItem("Блок редактора 4×4", checked = vm.block == 4) { vm.block = 4 },
                     ),
                 )
-                if (f.bpp < 8) {
-                    val maxRow = 256 / f.colors - 1
-                    OBtn("◀") { vm.palRow = if (vm.palRow > 0) vm.palRow - 1 else maxRow }
-                    Text("Палітра ${vm.palRow}", fontSize = 13.sp)
-                    OBtn("▶") { vm.palRow = if (vm.palRow < maxRow) vm.palRow + 1 else 0 }
-                }
+                if (f.bpp < 8) OBtn("Палітра ${vm.palRow} ▾") { palDialog = true }
             }
         }
         val savePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) {
@@ -79,7 +82,20 @@ fun TilesScreen(vm: AppVm) {
         }
         if (vm.selMode) SelectionBar(vm) { savePng.launch("tiles_${hex(vm.activeSel?.origin ?: vm.offset)}.png") }
         val page = vm.cols * vm.viewRows * bpt
-        OffsetBar(vm, listOf("байт" to 1, "тайл" to bpt, "ряд" to vm.cols * bpt, "сторінка" to page))
+        OffsetBar(vm, listOf("байт" to 1, "тайл" to bpt, "ряд" to vm.cols * bpt, "сторінка" to page)) {
+            // закладки і «до курсора» — праворуч від стрілок
+            IconMenuBtn(
+                R.drawable.ic_bookmark, "Закладки",
+                listOf(MenuItem("Додати закладку тут", R.drawable.ic_bookmark) { bmDialog = true }) +
+                    vm.bookmarks.map { bm -> MenuItem("${bm.name} • 0x${hex(bm.off)}") { vm.goto(bm.off) } },
+            )
+            IconBtn(R.drawable.ic_to_cursor, "До курсора") {
+                val row = vm.cols * bpt
+                vm.goto(vm.cursor - Math.floorMod(vm.cursor - vm.offset, row))
+            }
+        }
+        if (palDialog) PalRowDialog(vm) { palDialog = false }
+        if (bmDialog) BookmarkDialog(vm) { bmDialog = false }
         if (colsDialog) ColsDialog(vm.cols, onDismiss = { colsDialog = false }) { vm.cols = it; colsDialog = false }
         // --- сітка тайлів ---
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
@@ -174,15 +190,20 @@ fun TilesScreen(vm: AppVm) {
                 }
             }
         }
+        // рядок стану по центру; підказка — кілька секунд після зміни режиму
+        var showHint by remember { mutableStateOf(true) }
+        LaunchedEffect(vm.selMode, vm.pasteMode) { showHint = true; kotlinx.coroutines.delay(3500); showHint = false }
         val hint = when {
             vm.pasteMode -> "Торкнись тайла — туди ляже лівий верхній кут вставки"
-            vm.selMode -> "Проведи пальцем, щоб виділити прямокутник • гортай кнопками або повзунком"
-            else -> "торкнись — курсор, утримуй — малювати, тягни — гортати"
+            vm.selMode -> "Проведи пальцем, щоб виділити • гортай стрілками або повзунком"
+            else -> "Торкнись — курсор • утримуй — малювати • тягни — гортати"
         }
         Text(
-            "0x${hex(vm.offset)} / 0x${hex(buf.size)} • курсор 0x${hex(vm.cursor)} • $hint",
-            fontSize = 11.sp, color = Color(0xFF9AA3AD), modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            maxLines = 1,
+            if (showHint || vm.pasteMode) hint else "Адреса 0x${hex(vm.offset)} • Курсор 0x${hex(vm.cursor)}",
+            fontSize = 12.sp,
+            color = if (showHint || vm.pasteMode) Color(0xFF9AA3AD) else Color(0xFFB8E6F5),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
+            maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
 }
@@ -244,6 +265,67 @@ private fun ColsDialog(c0: Int, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
             }
         },
         confirmButton = { androidx.compose.material3.TextButton(onClick = { onApply(c) }) { Text("Готово") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Скасувати") } },
+    )
+}
+
+/** Формат тайлів: на кнопці — коротка назва, у меню — повні. */
+@Composable
+private fun FormatButton(vm: AppVm) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OBtn("${vm.fmt.short} ▾") { open = true }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Formats.all.forEach { f ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(f.title, fontSize = 14.sp, color = if (f.id == vm.fmtId) Accent else Color.Unspecified) },
+                    onClick = { vm.setFormat(f.id); open = false },
+                )
+            }
+        }
+    }
+}
+
+/** Вибір ряду палітри: кожен ряд показано смужкою його кольорів. */
+@Composable
+private fun PalRowDialog(vm: AppVm, onDismiss: () -> Unit) {
+    val f = vm.fmt
+    val n = f.colors
+    val rows = 256 / n
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ряд палітри") },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(rows) { r ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (r == vm.palRow) Accent.copy(alpha = 0.25f) else Color.Transparent)
+                            .clickable { vm.palRow = r; onDismiss() }
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("$r", fontSize = 13.sp, modifier = Modifier.width(34.dp), color = if (r == vm.palRow) Accent else Color.White)
+                        Row(Modifier.weight(1f)) {
+                            for (i in 0 until n) Box(Modifier.weight(1f).height(22.dp).background(Color(vm.pal[(r * n + i) and 0xFF])))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Закрити") } },
+    )
+}
+
+/** Нова закладка на поточній адресі. */
+@Composable
+private fun BookmarkDialog(vm: AppVm, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Закладка на 0x${hex(vm.offset)}") },
+        text = { Field(name, { name = it }, "Назва (напр. шрифт)", Modifier.fillMaxWidth()) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.addBookmark(name); onDismiss() }) { Text("Додати") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Скасувати") } },
     )
 }

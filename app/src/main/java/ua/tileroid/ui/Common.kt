@@ -10,6 +10,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -235,23 +239,45 @@ fun <T> Hits(items: List<T>, row: @Composable (T) -> Unit) {
  * steps — пари (підпис, на скільки байтів зсунутись).
  */
 @Composable
-fun OffsetBar(vm: AppVm, steps: List<Pair<String, Int>>) {
+fun OffsetBar(vm: AppVm, steps: List<Pair<String, Int>>, extra: @Composable RowScope.() -> Unit = {}) {
     val b = vm.buf ?: return
     val idx = vm.stepIdx.coerceIn(0, steps.size - 1)
     val (stepName, step) = steps[idx]
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            HexAddrField(vm.offset, "Адреса", Modifier.width(118.dp)) { vm.goto(it) }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            HexAddrField(vm.offset, "Адреса", Modifier.width(112.dp)) { vm.goto(it) }
             IconBtn(ua.tileroid.R.drawable.ic_sel_left, "Назад на $stepName") { vm.move(-step) }
-            Dropdown("Крок: ", steps.indices.toList(), idx, { steps[it].first }) { vm.stepIdx = it }
+            Dropdown("", steps.indices.toList(), idx, { steps[it].first }) { vm.stepIdx = it }
             IconBtn(ua.tileroid.R.drawable.ic_sel_right, "Вперед на $stepName") { vm.move(step) }
+            extra()
         }
         if (b.size > 1) {
-            Slider(
-                value = vm.offset.toFloat() / (b.size - 1),
-                onValueChange = { v -> val o = (v * (b.size - 1)).toInt(); vm.goto(o - o % 16) },
-                modifier = Modifier.fillMaxWidth().heightIn(max = 28.dp),
-            )
+            val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val dragged by src.collectIsDraggedAsState()
+            val pressed by src.collectIsPressedAsState()
+            val frac = vm.offset.toFloat() / (b.size - 1)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                Slider(
+                    value = frac,
+                    onValueChange = { v -> val o = (v * (b.size - 1)).toInt(); vm.goto(o - o % 16) },
+                    interactionSource = src,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 28.dp),
+                )
+                // адреса над пальцем, поки тягнеш повзунок
+                if (dragged || pressed) {
+                    val labelW = 96.dp
+                    val x = ((maxWidth - labelW) * frac)
+                    Text(
+                        "0x${hex(vm.offset)}", style = Mono.copy(fontSize = 13.sp), color = Color.Black,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.offset(x = x, y = (-26).dp).width(labelW)
+                            .background(Accent, androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).padding(vertical = 2.dp),
+                    )
+                }
+            }
         }
     }
 }
