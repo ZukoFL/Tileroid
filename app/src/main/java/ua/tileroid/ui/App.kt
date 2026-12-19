@@ -138,6 +138,7 @@ fun App(vm: AppVm) {
             if (vm.rom == null) Welcome { openRom.launch(arrayOf("*/*")) }
             else when (vm.tab) {
                 Tab.TILES -> TilesScreen(vm)
+                Tab.DRAFT -> DraftScreen(vm)
                 Tab.PAL -> PaletteScreen(vm)
                 Tab.TOOLS -> ToolsScreen(vm)
             }
@@ -160,6 +161,7 @@ private fun Welcome(onOpen: () -> Unit) {
         Hint(
             "Підтримуються ROM будь-яких систем: NES, SNES, GB/GBC, GBA, NDS, Sega та інші.\n\n" +
                 "• Тайли — перегляд графіки в 12 форматах, малювання, виділення, копіювання і вставка\n" +
+                "• Чернетка — полотно, щоб малювати й складати картинку з тайлів, а потім перенести в ROM\n" +
                 "• Палітра — кольори з ROM або файлу, редагування\n" +
                 "• Інструменти — LZ77, файли NDS, вказівники, тайлмапи, PNG, патчі IPS/BPS\n\n" +
                 "Оригінальний файл не змінюється, доки ти не натиснеш «Зберегти».",

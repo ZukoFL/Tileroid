@@ -118,7 +118,7 @@ fun EditorScreen(vm: AppVm, t: EditorTarget) {
                         drawRect(c, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
                     }
                     if (showGrid && cell >= 6f) {
-                        val thin = Color(0x33FFFFFF); val thick = Color(0x99FFFFFF)
+                        val thin = Color(0x55FF4040); val thick = Color(0xE6FF2020)
                         for (i in 1 until n) {
                             val c = if (i % 8 == 0) thick else thin
                             drawLine(c, Offset(i * cell, 0f), Offset(i * cell, size.height))

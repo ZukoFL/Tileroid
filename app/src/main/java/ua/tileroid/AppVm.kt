@@ -28,10 +28,17 @@ import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 
 enum class Tab(val title: String, val icon: String) {
-    TILES("Тайли", "▦"), PAL("Палітра", "◐"), TOOLS("Інстр.", "⚙")
+    TILES("Тайли", "▦"), DRAFT("Чернетка", "✎"), PAL("Палітра", "◐"), TOOLS("Інстр.", "⚙")
 }
 
 enum class Tool(val title: String) { PEN("Олівець"), FILL("Заливка"), PICK("Піпетка") }
+
+enum class DraftTool(val title: String) {
+    PEN("Олівець"), ERASER("Гумка"), FILL("Заливка"), PICK("Піпетка"), SELECT("Виділити"), PASTE("Вставити"), HAND("Рука")
+}
+
+/** Виділення в чернетці, у тайлах. */
+data class DraftSel(val x: Int, val y: Int, val w: Int, val h: Int)
 
 /** Блок тайлів для редактора: bw×bh тайлів, лівий верхній — (tx, ty) у сітці з cols стовпців від base. */
 data class EditorTarget(val base: Int, val tx: Int, val ty: Int, val cols: Int, val bw: Int, val bh: Int)
@@ -113,6 +120,18 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var tmTiles by mutableStateOf("0")
     var tmKind by mutableStateOf(Tilemap.Kind.GBA16)
     var tmImage by mutableStateOf<Bitmap?>(null)
+
+    // ---------- чернетка ----------
+    val draft = Draft(32, 32)
+    private val draftFile get() = File(ctx.filesDir, "draft.bin")
+    var draftRev by mutableIntStateOf(0); private set
+    var draftTool by mutableStateOf(DraftTool.PEN)
+    var draftSel by mutableStateOf<DraftSel?>(null)
+    var draftGrid by mutableStateOf(true)
+    /** Масштаб (екранних пікселів на піксель полотна); 0 = підігнати під екран. */
+    var draftScale by mutableFloatStateOf(0f)
+    var draftPanX by mutableFloatStateOf(0f)
+    var draftPanY by mutableFloatStateOf(0f)
 
     init { restore() }
 
@@ -380,6 +399,83 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         for (j in 0 until h) for (i in 0 until w) for (k in 0 until 64)
             px[(j * 8 + k / 8) * pw + i * 8 + k % 8] = pal[(pb + tiles[j * w + i][k]) and 0xFF]
         return Bitmap.createBitmap(pw, h * 8, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, pw, 0, 0, pw, h * 8) }
+    }
+
+    // ================= Чернетка =================
+
+    fun draftChanged() { draftRev++ }
+
+    fun draftUndo() { if (draft.undo()) { clampDraftSel(); draftChanged() } else toast("Нічого скасовувати") }
+    fun draftRedo() { if (draft.redo()) { clampDraftSel(); draftChanged() } else toast("Нічого повторювати") }
+
+    private fun clampDraftSel() {
+        val s = draftSel ?: return
+        if (s.x + s.w > draft.w || s.y + s.h > draft.h) draftSel = null
+    }
+
+    fun draftSelect(ax: Int, ay: Int, bx: Int, by: Int) {
+        val x0 = minOf(ax, bx).coerceIn(0, draft.w - 1); val x1 = maxOf(ax, bx).coerceIn(0, draft.w - 1)
+        val y0 = minOf(ay, by).coerceIn(0, draft.h - 1); val y1 = maxOf(ay, by).coerceIn(0, draft.h - 1)
+        draftSel = DraftSel(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+    }
+
+    fun draftCopy(cut: Boolean = false) {
+        val s = draftSel ?: run { toast("Спершу виділи тайли"); return }
+        clip = TileClip(s.w, s.h, draft.tiles(s.x, s.y, s.w, s.h), "Чернетка")
+        if (cut) { draft.snapshot(); draft.fillRect(s.x, s.y, s.w, s.h, 0); draftChanged() }
+        toast((if (cut) "Вирізано" else "Скопійовано") + " ${s.w}×${s.h}. На вкладці «Тайли» натисни «Вставити» і торкнись місця в ROM")
+    }
+
+    fun draftPaste(tx: Int, ty: Int) {
+        val c = clip ?: run { toast("Буфер порожній: скопіюй тайли з ROM або з чернетки"); return }
+        if (tx !in 0 until draft.w || ty !in 0 until draft.h) return
+        val w = minOf(c.w, draft.w - tx); val h = minOf(c.h, draft.h - ty)
+        draft.snapshot()
+        draft.putTiles(tx, ty, w, h, (0 until h).flatMap { j -> (0 until w).map { i -> c.tiles[j * c.w + i] } })
+        draftSel = DraftSel(tx, ty, w, h)
+        draftChanged()
+    }
+
+    fun draftFillSel() {
+        val s = draftSel ?: return
+        draft.snapshot(); draft.fillRect(s.x, s.y, s.w, s.h, color); draftChanged()
+    }
+
+    fun draftFlip(horizontal: Boolean) {
+        val s = draftSel ?: return
+        draft.snapshot(); draft.flip(s.x, s.y, s.w, s.h, horizontal); draftChanged()
+    }
+
+    fun draftResize(w: Int, h: Int) {
+        draft.snapshot(); draft.resize(w, h); draftSel = null; draftScale = 0f; draftChanged()
+    }
+
+    fun draftClear() { draft.snapshot(); draft.clear(); draftSel = null; draftChanged() }
+
+    fun draftBitmap(): Bitmap {
+        val pb = palBase; val p = pal
+        val out = IntArray(draft.px.size) { p[(pb + draft.px[it]) and 0xFF] }
+        return Bitmap.createBitmap(draft.pw, draft.ph, Bitmap.Config.ARGB_8888).apply { setPixels(out, 0, draft.pw, 0, 0, draft.pw, draft.ph) }
+    }
+
+    fun draftImportPng(uri: Uri) {
+        val p = pal; val base = palBase; val n = minOf(fmt.colors, 256)
+        task("Імпортую картинку…") {
+            val bmp = ctx.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }
+                ?: throw IllegalStateException("Не вдалося прочитати картинку")
+            val tw = ((bmp.width + 7) / 8).coerceIn(1, 256); val th = ((bmp.height + 7) / 8).coerceIn(1, 256)
+            val src = IntArray(bmp.width * bmp.height)
+            bmp.getPixels(src, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            val pw = tw * 8
+            val data = IntArray(pw * th * 8)
+            for (y in 0 until minOf(bmp.height, th * 8)) for (x in 0 until minOf(bmp.width, pw))
+                data[y * pw + x] = TileRender.nearest(src[y * bmp.width + x], p, base, n)
+            ui {
+                draft.snapshot(); draft.setPixels(tw, th, data)
+                draftSel = null; draftScale = 0f; draftChanged()
+                toast("Картинку ${bmp.width}×${bmp.height} завантажено в чернетку (${tw}×${th} тайлів)")
+            }
+        }
     }
 
     // ================= Палітра =================
@@ -727,6 +823,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     /** Викликається, коли програма йде у фон: зберігаємо зміни, щоб нічого не втратити. */
     fun persist() {
         savePrefs()
+        try { DataOutputStream(draftFile.outputStream().buffered()).use { draft.save(it) } } catch (_: Exception) {}
         val r = rom ?: return
         try {
             val tmp = File(ctx.filesDir, "overlay.tmp")
@@ -736,6 +833,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     private fun restore() {
+        try {
+            if (draftFile.exists()) DataInputStream(draftFile.inputStream().buffered()).use { draft.load(it) }
+        } catch (_: Exception) {}
         try {
             cols = prefs.getInt("cols", 16); block = prefs.getInt("block", 1); grid = prefs.getBoolean("grid", false)
             if (!romFile.exists()) return

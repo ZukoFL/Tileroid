@@ -139,7 +139,7 @@ fun TilesScreen(vm: AppVm) {
                     img, dstSize = IntSize(cols * tilePx, rows * tilePx), filterQuality = FilterQuality.None,
                 )
                 if (vm.grid) {
-                    val c = Color(0x55FFFFFF)
+                    val c = Color(0xB3FF2A2A)
                     for (x in 1 until cols) drawLine(c, Offset(x * tilePx.toFloat(), 0f), Offset(x * tilePx.toFloat(), size.height))
                     for (y in 1 until rows) drawLine(c, Offset(0f, y * tilePx.toFloat()), Offset(size.width, y * tilePx.toFloat()))
                 }

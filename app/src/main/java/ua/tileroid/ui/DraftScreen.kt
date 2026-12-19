@@ -1,0 +1,257 @@
+package ua.tileroid.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ua.tileroid.AppVm
+import ua.tileroid.Confirm
+import ua.tileroid.DraftTool
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+@Composable
+fun DraftScreen(vm: AppVm) {
+    val d = vm.draft
+    val pngIn = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::draftImportPng) }
+    val pngOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) {
+        it?.let { u -> vm.exportPng(u, vm.draftBitmap()) }
+    }
+    val sizes = listOf(4, 8, 16, 32, 64, 128)
+
+    Column(Modifier.fillMaxSize()) {
+        // --- інструменти ---
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            ScrollRow {
+                DraftTool.entries.forEach { t ->
+                    if (vm.draftTool == t) Btn("✓ ${t.title}") {}
+                    else OBtn(t.title, enabled = t != DraftTool.PASTE || vm.clip != null) { vm.draftTool = t }
+                }
+            }
+            ScrollRow {
+                OBtn("↶") { vm.draftUndo() }
+                OBtn("↷") { vm.draftRedo() }
+                OBtn(if (vm.draftGrid) "Сітка ✓" else "Сітка") { vm.draftGrid = !vm.draftGrid }
+                OBtn("Вмістити") { vm.draftScale = 0f }
+                Dropdown("Ш: ", sizes, d.w, { "$it" }) { vm.draftResize(it, d.h) }
+                Dropdown("В: ", sizes, d.h, { "$it" }) { vm.draftResize(d.w, it) }
+                OBtn("Імпорт PNG") { pngIn.launch(arrayOf("image/*")) }
+                OBtn("Експорт PNG") { pngOut.launch("draft.png") }
+                OBtn("Очистити") {
+                    vm.confirm = Confirm("Очистити чернетку?", "Усе полотно заповниться кольором 0. Скасувати можна кнопкою ↶.", "Очистити") { vm.draftClear() }
+                }
+            }
+            vm.draftSel?.let { s ->
+                Row(
+                    Modifier.fillMaxWidth().background(Color(0xFF16303A)).padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("${s.w}×${s.h} ", fontSize = 12.sp, color = Color(0xFFB8E6F5))
+                    ScrollRow {
+                        Btn("Копіювати") { vm.draftCopy() }
+                        OBtn("Вирізати") { vm.draftCopy(cut = true) }
+                        OBtn("Залити кольором ${vm.color}") { vm.draftFillSel() }
+                        OBtn("⇋") { vm.draftFlip(true) }
+                        OBtn("⇅") { vm.draftFlip(false) }
+                        OBtn("Зняти") { vm.draftSel = null }
+                    }
+                }
+            }
+        }
+
+        // --- полотно ---
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(Color(0xFF070809))) {
+            val density = LocalDensity.current
+            val wPx = with(density) { maxWidth.toPx() }
+            val hPx = with(density) { maxHeight.toPx() }
+            fun fit() {
+                val sc = minOf(wPx / d.pw, hPx / d.ph).coerceIn(0.5f, 48f)
+                vm.draftScale = sc
+                vm.draftPanX = (wPx - d.pw * sc) / 2f
+                vm.draftPanY = (hPx - d.ph * sc) / 2f
+            }
+            LaunchedEffect(wPx, hPx, d.w, d.h, vm.draftScale <= 0f) { if (vm.draftScale <= 0f) fit() }
+
+            val pb = vm.palBase
+            val img = remember(vm.draftRev, vm.pal, pb, d.w, d.h) { vm.draftBitmap().asImageBitmap() }
+
+            Canvas(
+                Modifier.fillMaxSize().pointerInput(vm.draftTool, d.w, d.h) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val tool = vm.draftTool
+                        fun pix(o: Offset): Pair<Int, Int> {
+                            val sc = vm.draftScale.coerceAtLeast(0.01f)
+                            return Pair(floor((o.x - vm.draftPanX) / sc).toInt(), floor((o.y - vm.draftPanY) / sc).toInt())
+                        }
+                        val (sx, sy) = pix(down.position)
+                        var lx = sx; var ly = sy
+                        var transform = false
+                        var drew = false
+                        var moved = 0f
+                        val col = if (tool == DraftTool.ERASER) 0 else vm.color
+                        down.consume()
+                        if (tool == DraftTool.PEN || tool == DraftTool.ERASER) {
+                            d.snapshot(); drew = true; d[sx, sy] = col; vm.draftChanged()
+                        }
+                        if (tool == DraftTool.SELECT) vm.draftSelect(Math.floorDiv(sx, 8), Math.floorDiv(sy, 8), Math.floorDiv(sx, 8), Math.floorDiv(sy, 8))
+
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val pressed = ev.changes.filter { it.pressed }
+                            if (pressed.isEmpty()) break
+                            if (pressed.size >= 2) {
+                                // два пальці — масштаб і зсув; почату лінію скасовуємо
+                                if (!transform) {
+                                    transform = true
+                                    if (drew) { d.cancelLast(); drew = false; vm.draftChanged() }
+                                }
+                                val zoom = ev.calculateZoom(); val pan = ev.calculatePan(); val c = ev.calculateCentroid()
+                                val old = vm.draftScale
+                                val ns = (old * zoom).coerceIn(0.5f, 48f)
+                                val k = ns / old
+                                vm.draftPanX = c.x - (c.x - vm.draftPanX) * k + pan.x
+                                vm.draftPanY = c.y - (c.y - vm.draftPanY) * k + pan.y
+                                vm.draftScale = ns
+                                ev.changes.forEach { it.consume() }
+                                continue
+                            }
+                            val ch = pressed[0]
+                            ch.consume()
+                            if (transform) continue
+                            val delta = ch.position - ch.previousPosition
+                            moved += delta.getDistance()
+                            val (x, y) = pix(ch.position)
+                            when (tool) {
+                                DraftTool.PEN, DraftTool.ERASER -> if (x != lx || y != ly) {
+                                    d.line(lx, ly, x, y, col); lx = x; ly = y; vm.draftChanged()
+                                }
+                                DraftTool.SELECT -> vm.draftSelect(
+                                    Math.floorDiv(sx, 8), Math.floorDiv(sy, 8), Math.floorDiv(x, 8), Math.floorDiv(y, 8),
+                                )
+                                DraftTool.HAND -> { vm.draftPanX += delta.x; vm.draftPanY += delta.y }
+                                else -> {}
+                            }
+                        }
+                        if (!transform && moved < 24f) when (tool) {
+                            DraftTool.FILL -> if (d[sx, sy] >= 0) { d.snapshot(); d.fill(sx, sy, vm.color); vm.draftChanged() }
+                            DraftTool.PICK -> { val v = d[sx, sy]; if (v >= 0) vm.color = v }
+                            DraftTool.PASTE -> vm.draftPaste(Math.floorDiv(sx, 8), Math.floorDiv(sy, 8))
+                            else -> {}
+                        }
+                    }
+                },
+            ) {
+                val sc = vm.draftScale
+                if (sc <= 0f) return@Canvas
+                val px0 = vm.draftPanX; val py0 = vm.draftPanY
+                val dw = d.pw * sc; val dh = d.ph * sc
+                drawImage(
+                    img, dstOffset = IntOffset(px0.roundToInt(), py0.roundToInt()),
+                    dstSize = IntSize(dw.roundToInt(), dh.roundToInt()), filterQuality = FilterQuality.None,
+                )
+                drawRect(Color(0x55FFFFFF), Offset(px0, py0), Size(dw, dh), style = Stroke(1f))
+                if (vm.draftGrid) {
+                    val top = maxOf(py0, 0f); val bottom = minOf(py0 + dh, size.height)
+                    val left = maxOf(px0, 0f); val right = minOf(px0 + dw, size.width)
+                    // піксельна сітка — коли пікселі великі
+                    if (sc >= 14f) {
+                        val c = Color(0x33FF5050)
+                        for (x in 1 until d.pw) { val X = px0 + x * sc; if (X in left..right && x % 8 != 0) drawLine(c, Offset(X, top), Offset(X, bottom)) }
+                        for (y in 1 until d.ph) { val Y = py0 + y * sc; if (Y in top..bottom && y % 8 != 0) drawLine(c, Offset(left, Y), Offset(right, Y)) }
+                    }
+                    // сітка тайлів — червона
+                    if (sc * 8 >= 5f) {
+                        val c = Color(0xB3FF2A2A)
+                        for (x in 1 until d.w) { val X = px0 + x * 8 * sc; if (X in left..right) drawLine(c, Offset(X, top), Offset(X, bottom)) }
+                        for (y in 1 until d.h) { val Y = py0 + y * 8 * sc; if (Y in top..bottom) drawLine(c, Offset(left, Y), Offset(right, Y)) }
+                    }
+                }
+                vm.draftSel?.let { s ->
+                    val tl = Offset(px0 + s.x * 8 * sc, py0 + s.y * 8 * sc)
+                    val sz = Size(s.w * 8 * sc, s.h * 8 * sc)
+                    drawRect(Color(0x3340C4FF), tl, sz)
+                    drawRect(Color(0xFF40C4FF), tl, sz, style = Stroke(3f))
+                }
+            }
+        }
+
+        // --- кольори ---
+        ColorStrip(vm)
+        Text(
+            when (vm.draftTool) {
+                DraftTool.SELECT -> "Проведи пальцем, щоб виділити тайли • два пальці — масштаб і зсув"
+                DraftTool.PASTE -> "Торкнись тайла — туди ляже вставка з буфера"
+                DraftTool.HAND -> "Тягни полотно одним пальцем • два пальці — масштаб"
+                else -> "Один палець — інструмент • два пальці — масштаб і зсув"
+            },
+            fontSize = 11.sp, color = Color(0xFF9AA3AD), modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), maxLines = 1,
+        )
+    }
+}
+
+/** Ряд кольорів поточної палітри для малювання. */
+@Composable
+fun ColorStrip(vm: AppVm) {
+    val f = vm.fmt
+    val pb = vm.palBase
+    val count = minOf(f.colors, 256)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (f.bpp < 8) {
+            val maxRow = 256 / f.colors - 1
+            Text("◀", fontSize = 18.sp, modifier = Modifier.clickable { vm.palRow = if (vm.palRow > 0) vm.palRow - 1 else maxRow }.padding(4.dp))
+            Text("${vm.palRow}", fontSize = 12.sp)
+            Text("▶", fontSize = 18.sp, modifier = Modifier.clickable { vm.palRow = if (vm.palRow < maxRow) vm.palRow + 1 else 0 }.padding(4.dp))
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (i in 0 until count) {
+                Box(
+                    Modifier.size(if (count <= 16) 30.dp else 26.dp)
+                        .background(Color(vm.pal[(pb + i) and 0xFF]))
+                        .border(if (vm.color == i) 3.dp else 1.dp, if (vm.color == i) Accent else Color(0x44FFFFFF))
+                        .clickable { vm.color = i },
+                )
+            }
+        }
+    }
+}
