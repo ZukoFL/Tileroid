@@ -198,6 +198,8 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         val fx0 = fl?.x ?: 0; val fy0 = fl?.y ?: 0
                         val mode = vm.draftSelMode
                         val rectSel = fl == null && tool == DraftTool.SELECT && (mode == SelMode.TILES || mode == SelMode.PIXELS)
+                        // виділення до дотику — щоб повернути його, якщо це виявиться масштабуванням двома пальцями
+                        val selBefore = m.draftSel
                         if (fl == null && tool == DraftTool.SELECT) m.selGestureStart()
                         if (rectSel) m.draftSelect(sx, sy, sx, sy, mode == SelMode.TILES)
                         if (fl == null && (tool == DraftTool.PEN || tool == DraftTool.ERASER)) {
@@ -213,6 +215,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                 if (!transform) {
                                     transform = true
                                     if (drew) { d.cancelLast(); drew = false; m.draftChanged() }
+                                    if (rectSel) m.draftSel = selBefore
                                 }
                                 val zoom = ev.calculateZoom(); val pan = ev.calculatePan(); val c = ev.calculateCentroid()
                                 val old = m.draftScale
