@@ -1,6 +1,14 @@
 package ua.tileroid.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -162,6 +170,30 @@ fun <T> Dropdown(label: String, items: List<T>, selected: T, text: (T) -> String
                 DropdownMenuItem(text = { Text(text(it), fontSize = 14.sp) }, onClick = { onSelect(it); open = false })
             }
         }
+    }
+}
+
+/** Кругла кнопка-значок (для панелей виділення). badge — маленький квадратик кольору в куті. */
+@Composable
+fun IconBtn(
+    icon: Int, label: String, enabled: Boolean = true, active: Boolean = false,
+    rotate: Float = 0f, badge: Color? = null, onClick: () -> Unit,
+) {
+    Box(
+        Modifier.size(42.dp).clip(CircleShape)
+            .background(if (active) Accent else Color.Transparent)
+            .border(1.dp, if (enabled) Color(0xFF7D8790) else Color(0xFF3A4048), CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(icon), contentDescription = label,
+            tint = when { !enabled -> Color(0xFF4D555E); active -> Color.Black; else -> Accent },
+            modifier = Modifier.size(22.dp).rotate(rotate),
+        )
+        if (badge != null) Box(
+            Modifier.align(Alignment.BottomEnd).padding(6.dp).size(11.dp).background(badge).border(1.dp, Color.White),
+        )
     }
 }
 

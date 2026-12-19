@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import ua.tileroid.AppVm
 import ua.tileroid.Confirm
 import ua.tileroid.DraftTool
+import ua.tileroid.R
 import ua.tileroid.SelMode
 import ua.tileroid.PasteMode
 import androidx.compose.foundation.layout.widthIn
@@ -111,17 +112,17 @@ fun DraftScreen(vm: AppVm) {
                     val step = if (fl != null) (if (fl.clip.tileAligned) 8 else 1)
                     else if (vm.draftSelMode == SelMode.TILES && s.tileAligned) 8 else 1
                     ScrollRow {
-                        Btn("Копіювати") { vm.draftCopy() }
-                        OBtn("Вирізати") { vm.draftCopy(cut = true) }
-                        OBtn("Залити кольором ${vm.color}") { vm.draftFillSel() }
-                        OBtn("⇋") { vm.draftFlip(true) }
-                        OBtn("⇅") { vm.draftFlip(false) }
-                        OBtn("←") { vm.draftNudge(-step, 0) }
-                        OBtn("↑") { vm.draftNudge(0, -step) }
-                        OBtn("↓") { vm.draftNudge(0, step) }
-                        OBtn("→") { vm.draftNudge(step, 0) }
-                        if (fl != null) Btn("Готово") { vm.commitFloat() }
-                        OBtn("Зняти") { vm.commitFloat(); vm.draftSel = null }
+                        if (fl != null) IconBtn(R.drawable.ic_sel_done, "Готово", active = true) { vm.commitFloat() }
+                        IconBtn(R.drawable.ic_sel_copy, "Копіювати") { vm.draftCopy() }
+                        IconBtn(R.drawable.ic_sel_cut, "Вирізати") { vm.draftCopy(cut = true) }
+                        IconBtn(R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF])) { vm.draftFillSel() }
+                        IconBtn(R.drawable.ic_sel_flip, "Дзеркало") { vm.draftFlip(true) }
+                        IconBtn(R.drawable.ic_sel_flip, "Перевернути", rotate = 90f) { vm.draftFlip(false) }
+                        IconBtn(R.drawable.ic_sel_left, "Вліво") { vm.draftNudge(-step, 0) }
+                        IconBtn(R.drawable.ic_sel_up, "Вгору") { vm.draftNudge(0, -step) }
+                        IconBtn(R.drawable.ic_sel_down, "Вниз") { vm.draftNudge(0, step) }
+                        IconBtn(R.drawable.ic_sel_right, "Вправо") { vm.draftNudge(step, 0) }
+                        IconBtn(R.drawable.ic_sel_deselect, "Зняти виділення") { vm.commitFloat(); vm.draftSel = null }
                     }
                 }
             }

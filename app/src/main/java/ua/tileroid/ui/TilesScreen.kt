@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ua.tileroid.AppVm
+import ua.tileroid.R
 import ua.tileroid.core.Formats
 import ua.tileroid.core.TileRender
 import ua.tileroid.core.hex
@@ -189,21 +190,24 @@ private fun SelectionBar(vm: AppVm, onPng: () -> Unit) {
             buildString {
                 append(if (s != null) "Виділено ${s.w}×${s.h} з 0x${hex(s.origin)}" else "Нічого не виділено")
                 if (c != null) append(" • у буфері ${c.w}×${c.h}")
+                if (vm.pasteMode) append(" • торкнись місця для вставки")
             },
             fontSize = 12.sp, color = Color(0xFFB8E6F5),
         )
         ScrollRow {
-            OBtn("Копіювати", enabled = s != null) { vm.copySel() }
-            OBtn("Вирізати", enabled = s != null) { vm.copySel(cut = true) }
-            if (vm.pasteMode) Btn("✓ Вставити: торкнись місця") { vm.pasteMode = false }
-            else OBtn("Вставити", enabled = c != null) { vm.pasteMode = true }
-            OBtn("Редагувати", enabled = s != null) { vm.editSel() }
-            OBtn("⇋", enabled = s != null) { vm.flipSel(true) }
-            OBtn("⇅", enabled = s != null) { vm.flipSel(false) }
-            OBtn("Залити кольором ${vm.color}", enabled = s != null) { vm.clearSel() }
-            OBtn("Все на екрані") { vm.selectAllVisible() }
-            OBtn("PNG", enabled = s != null || c != null) { onPng() }
-            OBtn("Зняти") { vm.sel = null; vm.pasteMode = false }
+            IconBtn(R.drawable.ic_sel_copy, "Копіювати", enabled = s != null) { vm.copySel() }
+            IconBtn(R.drawable.ic_sel_cut, "Вирізати", enabled = s != null) { vm.copySel(cut = true) }
+            IconBtn(R.drawable.ic_sel_paste, "Вставити", enabled = c != null, active = vm.pasteMode) { vm.pasteMode = !vm.pasteMode }
+            IconBtn(R.drawable.ic_sel_edit, "Редагувати", enabled = s != null) { vm.editSel() }
+            IconBtn(R.drawable.ic_sel_flip, "Дзеркало", enabled = s != null) { vm.flipSel(true) }
+            IconBtn(R.drawable.ic_sel_flip, "Перевернути", enabled = s != null, rotate = 90f) { vm.flipSel(false) }
+            IconBtn(
+                R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", enabled = s != null,
+                badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF]),
+            ) { vm.clearSel() }
+            IconBtn(R.drawable.ic_sel_all, "Виділити все на екрані") { vm.selectAllVisible() }
+            IconBtn(R.drawable.ic_sel_png, "Зберегти PNG", enabled = s != null || c != null) { onPng() }
+            IconBtn(R.drawable.ic_sel_deselect, "Зняти виділення") { vm.sel = null; vm.pasteMode = false }
         }
     }
 }
