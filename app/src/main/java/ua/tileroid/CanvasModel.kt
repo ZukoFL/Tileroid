@@ -1,0 +1,203 @@
+package ua.tileroid
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import ua.tileroid.core.Draft
+
+/**
+ * Полотно для малювання: чернетка або редактор тайлів ROM.
+ * onChanged викликається після кожної зміни (редактор так записує пікселі назад у ROM).
+ */
+class CanvasModel(
+    val vm: AppVm,
+    val draft: Draft,
+    val source: String,
+    val onChanged: (() -> Unit)? = null,
+) {
+    var draftRev by mutableIntStateOf(0); private set
+    var draftSel by mutableStateOf<DraftSel?>(null)
+    private var selBase: DraftSel? = null
+    var draftFloat by mutableStateOf<FloatPiece?>(null); private set
+    /** Масштаб (екранних пікселів на піксель полотна); 0 = підігнати під екран. */
+    var draftScale by mutableFloatStateOf(0f)
+    var draftPanX by mutableFloatStateOf(0f)
+    var draftPanY by mutableFloatStateOf(0f)
+
+    fun draftChanged() { draftRev++; onChanged?.invoke() }
+
+    // ---------- плаваюча вставка ----------
+
+    fun draftPasteFloat(px: Int, py: Int) {
+        val c = vm.clip ?: run { vm.toast("Буфер порожній: скопіюй тайли з ROM або з чернетки"); return }
+        commitFloat()
+        draft.snapshot()
+        val f = FloatPiece(0, 0, c, draft.px.copyOf())
+        f.x = clampFloatX(f, if (c.tileAligned) Math.floorDiv(px, 8) * 8 else px)
+        f.y = clampFloatY(f, if (c.tileAligned) Math.floorDiv(py, 8) * 8 else py)
+        draftFloat = f
+        applyFloat(f)
+    }
+
+    private fun clampFloatX(f: FloatPiece, x: Int) = x.coerceIn(0, maxOf(0, draft.pw - f.clip.pw))
+    private fun clampFloatY(f: FloatPiece, y: Int) = y.coerceIn(0, maxOf(0, draft.ph - f.clip.ph))
+
+    private fun applyFloat(f: FloatPiece) {
+        if (f.base.size != draft.px.size) { draftFloat = null; return }
+        System.arraycopy(f.base, 0, draft.px, 0, f.base.size)
+        val c = f.clip
+        draft.putRegion(f.x, f.y, c.pw, c.ph, c.px, c.mask)
+        val cw = minOf(c.pw, draft.pw - f.x); val ch = minOf(c.ph, draft.ph - f.y)
+        draftSel = DraftSel(f.x, f.y, cw, ch, c.mask?.let { m -> BooleanArray(cw * ch) { m[(it / cw) * c.pw + it % cw] } }, maskByTiles = c.tileAligned)
+        draftChanged()
+    }
+
+    /** Ставить плаваючий шматок у нову позицію (у пікселях полотна). */
+    fun moveFloatTo(x: Int, y: Int) {
+        val f = draftFloat ?: return
+        var nx = x; var ny = y
+        if (f.clip.tileAligned) { nx = Math.floorDiv(nx + 4, 8) * 8; ny = Math.floorDiv(ny + 4, 8) * 8 }
+        nx = clampFloatX(f, nx); ny = clampFloatY(f, ny)
+        if (nx == f.x && ny == f.y) return
+        f.x = nx; f.y = ny
+        applyFloat(f)
+    }
+
+    /** Закріплює плаваючий шматок на полотні. */
+    fun commitFloat() { draftFloat = null }
+
+    fun draftUndo() { commitFloat(); if (draft.undo()) { clampDraftSel(); draftChanged() } else vm.toast("Нічого скасовувати") }
+    fun draftRedo() { commitFloat(); if (draft.redo()) { clampDraftSel(); draftChanged() } else vm.toast("Нічого повторювати") }
+
+    private fun clampDraftSel() {
+        val s = draftSel ?: return
+        if (s.x + s.w > draft.pw || s.y + s.h > draft.ph) draftSel = null
+    }
+
+    /** Викликається на початку жесту виділення: запам'ятовує, до чого додавати. */
+    fun selGestureStart() {
+        commitFloat()
+        selBase = if (vm.draftSelAdd) draftSel else null
+    }
+
+    /** Об'єднання двох виділень у одне (рамка + маска). */
+    private fun union(a: DraftSel, b: DraftSel): DraftSel {
+        val x0 = minOf(a.x, b.x); val y0 = minOf(a.y, b.y)
+        val x1 = maxOf(a.x + a.w, b.x + b.w); val y1 = maxOf(a.y + a.h, b.y + b.h)
+        val w = x1 - x0; val h = y1 - y0
+        val m = BooleanArray(w * h)
+        for (s in listOf(a, b)) for (j in 0 until s.h) for (i in 0 until s.w) {
+            if (s.mask == null || s.mask[j * s.w + i]) m[(s.y - y0 + j) * w + (s.x - x0 + i)] = true
+        }
+        return DraftSel(x0, y0, w, h, m, maskByTiles = a.tileAligned && b.tileAligned)
+    }
+
+    private fun setSel(n: DraftSel) { draftSel = selBase?.let { union(it, n) } ?: n }
+
+    /** Виділення між двома точками (у пікселях); snap — вирівняти по тайлах. */
+    fun draftSelect(ax: Int, ay: Int, bx: Int, by: Int, snap: Boolean) {
+        commitFloat()
+        var x0 = minOf(ax, bx); var x1 = maxOf(ax, bx); var y0 = minOf(ay, by); var y1 = maxOf(ay, by)
+        if (snap) {
+            x0 = Math.floorDiv(x0, 8) * 8; y0 = Math.floorDiv(y0, 8) * 8
+            x1 = Math.floorDiv(x1, 8) * 8 + 7; y1 = Math.floorDiv(y1, 8) * 8 + 7
+        }
+        x0 = x0.coerceIn(0, draft.pw - 1); x1 = x1.coerceIn(0, draft.pw - 1)
+        y0 = y0.coerceIn(0, draft.ph - 1); y1 = y1.coerceIn(0, draft.ph - 1)
+        setSel(DraftSel(x0, y0, x1 - x0 + 1, y1 - y0 + 1))
+    }
+
+    fun draftSelectColor(px: Int, py: Int, contiguous: Boolean) {
+        commitFloat()
+        val r = draft.colorMask(px, py, contiguous) ?: return
+        val (b, m) = r
+        setSel(DraftSel(b[0], b[1], b[2], b[3], m))
+    }
+
+    fun draftCopy(cut: Boolean = false) {
+        commitFloat()
+        val s = draftSel ?: run { vm.toast("Спершу виділи"); return }
+        vm.clip = TileClip(s.w, s.h, draft.region(s.x, s.y, s.w, s.h), source, s.tileAligned, s.mask?.copyOf())
+        if (cut) { draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask); draftChanged() }
+        vm.toast((if (cut) "Вирізано" else "Скопійовано") + " ${s.w}×${s.h} пікс. Вставити можна тут або на вкладці «Тайли»")
+    }
+
+    /** Вставка: шматки, вирізані по тайлах, стають по сітці тайлів; інші — точно в піксель. */
+    fun draftPaste(px: Int, py: Int) {
+        commitFloat()
+        val c = vm.clip ?: run { vm.toast("Буфер порожній: скопіюй тайли з ROM або з чернетки"); return }
+        val x = if (c.tileAligned) Math.floorDiv(px, 8) * 8 else px
+        val y = if (c.tileAligned) Math.floorDiv(py, 8) * 8 else py
+        if (x !in 0 until draft.pw || y !in 0 until draft.ph) return
+        draft.snapshot()
+        draft.putRegion(x, y, c.pw, c.ph, c.px, c.mask)
+        val cw = minOf(c.pw, draft.pw - x); val ch = minOf(c.ph, draft.ph - y)
+        draftSel = DraftSel(x, y, cw, ch, c.mask?.let { m -> BooleanArray(cw * ch) { m[(it / cw) * c.pw + it % cw] } }, maskByTiles = c.tileAligned)
+        draftChanged()
+    }
+
+    fun draftFillSel() {
+        commitFloat()
+        val s = draftSel ?: return
+        draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, vm.color, s.mask); draftChanged()
+    }
+
+    fun draftFlip(horizontal: Boolean) {
+        commitFloat()
+        val s = draftSel ?: return
+        val data = draft.region(s.x, s.y, s.w, s.h)
+        fun src(i: Int): Int { val x = i % s.w; val y = i / s.w; return if (horizontal) y * s.w + (s.w - 1 - x) else (s.h - 1 - y) * s.w + x }
+        val fd = IntArray(data.size) { data[src(it)] }
+        val fm = s.mask?.let { m -> BooleanArray(m.size) { m[src(it)] } }
+        draft.snapshot()
+        draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask)
+        draft.putRegion(s.x, s.y, s.w, s.h, fd, fm)
+        draftSel = s.copy(mask = fm)
+        draftChanged()
+    }
+
+    // «Плаваюче» виділення: поки його рухаєш стрілками, те, що під ним, не псується
+    private var floatBase: IntArray? = null
+    private var floatData: IntArray? = null
+    private var floatRev = -1
+
+    /** Пересуває виділений шматок; на місці, звідки він поїхав, лишається колір 0. */
+    fun draftNudge(dx: Int, dy: Int) {
+        draftFloat?.let { f -> moveFloatTo(f.x + dx, f.y + dy); return }
+        val s = draftSel ?: return
+        val nx = (s.x + dx).coerceIn(0, draft.pw - s.w); val ny = (s.y + dy).coerceIn(0, draft.ph - s.h)
+        if (nx == s.x && ny == s.y) return
+        if (floatBase == null || floatRev != draftRev || floatBase!!.size != draft.px.size) {
+            floatData = draft.region(s.x, s.y, s.w, s.h)
+            draft.snapshot()
+            draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask)
+            floatBase = draft.px.copyOf()
+        }
+        val base = floatBase!!
+        System.arraycopy(base, 0, draft.px, 0, base.size)
+        draft.putRegion(nx, ny, s.w, s.h, floatData!!, s.mask)
+        draftSel = s.copy(x = nx, y = ny)
+        draftChanged()
+        floatRev = draftRev
+    }
+
+    fun draftResize(w: Int, h: Int) {
+        commitFloat()
+        draft.snapshot(); draft.resize(w, h); draftSel = null; draftScale = 0f; draftChanged()
+    }
+
+    fun draftClear() { commitFloat(); draft.snapshot(); draft.clear(); draftSel = null; draftChanged() }
+
+    fun draftBitmap(): Bitmap {
+        val pb = vm.palBase; val p = vm.pal
+        val out = IntArray(draft.px.size) { p[(pb + draft.px[it]) and 0xFF] }
+        return Bitmap.createBitmap(draft.pw, draft.ph, Bitmap.Config.ARGB_8888).apply { setPixels(out, 0, draft.pw, 0, 0, draft.pw, draft.ph) }
+    }
+
+
+    fun draftImportPng(uri: Uri) = vm.canvasImportPng(this, uri)
+}

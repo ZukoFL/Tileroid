@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ua.tileroid.AppVm
+import ua.tileroid.CanvasModel
 import ua.tileroid.Confirm
 import ua.tileroid.DraftTool
 import ua.tileroid.R
@@ -65,15 +66,22 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 @Composable
-fun DraftScreen(vm: AppVm) {
-    val d = vm.draft
+fun DraftScreen(vm: AppVm) = CanvasScreen(vm, vm.draftModel, editor = false)
+
+/**
+ * Полотно з інструментами — спільне для чернетки та редактора тайлів.
+ * editor = true: розмір фіксований (це блок тайлів ROM), кожна зміна одразу йде в ROM.
+ */
+@Composable
+fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
+    val d = m.draft
     // draftRev змінюється після кожної зміни полотна — читаємо його тут, щоб цифри розміру завжди оновлювались
-    val rev = vm.draftRev
+    val rev = m.draftRev
     val dw = remember(rev) { d.w }
     val dh = remember(rev) { d.h }
-    val pngIn = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::draftImportPng) }
+    val pngIn = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(m::draftImportPng) }
     val pngOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) {
-        it?.let { u -> vm.exportPng(u, vm.draftBitmap()) }
+        it?.let { u -> vm.exportPng(u, m.draftBitmap()) }
     }
     val sizes = listOf(4, 8, 16, 32, 64, 128)
     var toolsOpen by remember { mutableStateOf(false) }
@@ -83,19 +91,21 @@ fun DraftScreen(vm: AppVm) {
         // --- інструменти ---
         Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             ScrollRow {
-                OBtn("↶") { vm.draftUndo() }
-                OBtn("↷") { vm.draftRedo() }
+                OBtn("↶") { m.draftUndo() }
+                OBtn("↷") { m.draftRedo() }
                 OBtn(if (vm.draftGrid) "Сітка ✓" else "Сітка") { vm.draftGrid = !vm.draftGrid }
-                OBtn("Вмістити") { vm.draftScale = 0f }
-                Dropdown("Ш: ", sizes, dw, { "$it" }) { vm.draftResize(it, dh) }
-                Dropdown("В: ", sizes, dh, { "$it" }) { vm.draftResize(dw, it) }
-                OBtn("Імпорт PNG") { pngIn.launch(arrayOf("image/*")) }
-                OBtn("Експорт PNG") { pngOut.launch("draft.png") }
+                OBtn("Вмістити") { m.draftScale = 0f }
+                if (!editor) {
+                    Dropdown("Ш: ", sizes, dw, { "$it" }) { m.draftResize(it, dh) }
+                    Dropdown("В: ", sizes, dh, { "$it" }) { m.draftResize(dw, it) }
+                    OBtn("Імпорт PNG") { pngIn.launch(arrayOf("image/*")) }
+                }
+                OBtn("Експорт PNG") { pngOut.launch(if (editor) "tiles.png" else "draft.png") }
                 OBtn("Очистити") {
-                    vm.confirm = Confirm("Очистити чернетку?", "Усе полотно заповниться кольором 0. Скасувати можна кнопкою ↶.", "Очистити") { vm.draftClear() }
+                    vm.confirm = Confirm("Очистити чернетку?", if (editor) "Усі тайли блоку заповняться кольором 0. Скасувати можна кнопкою ↶." else "Усе полотно заповниться кольором 0. Скасувати можна кнопкою ↶.", "Очистити") { m.draftClear() }
                 }
             }
-            vm.draftSel?.let { s ->
+            m.draftSel?.let { s ->
                 Row(
                     Modifier.fillMaxWidth().background(Color(0xFF16303A)).padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -109,26 +119,26 @@ fun DraftScreen(vm: AppVm) {
                         },
                         fontSize = 12.sp, color = Color(0xFFB8E6F5),
                     )
-                    val fl = vm.draftFloat
+                    val fl = m.draftFloat
                     val step = if (fl != null) (if (fl.clip.tileAligned) 8 else 1)
                     else if (vm.draftSelMode == SelMode.TILES && s.tileAligned) 8 else 1
                     ScrollRow {
-                        if (fl != null) IconBtn(R.drawable.ic_sel_done, "Готово", active = true) { vm.commitFloat() }
+                        if (fl != null) IconBtn(R.drawable.ic_sel_done, "Готово", active = true) { m.commitFloat() }
                         IconBtn(R.drawable.ic_sel_add, "Додати до виділення", active = vm.draftSelAdd) {
                             vm.draftSelAdd = !vm.draftSelAdd
                             if (vm.draftSelAdd) vm.draftTool = DraftTool.SELECT
                             vm.toast(if (vm.draftSelAdd) "Додавання увімкнено: нові виділення приєднуються до наявного" else "Додавання вимкнено")
                         }
-                        IconBtn(R.drawable.ic_sel_copy, "Копіювати") { vm.draftCopy() }
-                        IconBtn(R.drawable.ic_sel_cut, "Вирізати") { vm.draftCopy(cut = true) }
-                        IconBtn(R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF])) { vm.draftFillSel() }
-                        IconBtn(R.drawable.ic_sel_flip, "Дзеркало") { vm.draftFlip(true) }
-                        IconBtn(R.drawable.ic_sel_flip, "Перевернути", rotate = 90f) { vm.draftFlip(false) }
-                        IconBtn(R.drawable.ic_sel_left, "Вліво") { vm.draftNudge(-step, 0) }
-                        IconBtn(R.drawable.ic_sel_up, "Вгору") { vm.draftNudge(0, -step) }
-                        IconBtn(R.drawable.ic_sel_down, "Вниз") { vm.draftNudge(0, step) }
-                        IconBtn(R.drawable.ic_sel_right, "Вправо") { vm.draftNudge(step, 0) }
-                        IconBtn(R.drawable.ic_sel_deselect, "Зняти виділення") { vm.commitFloat(); vm.draftSel = null }
+                        IconBtn(R.drawable.ic_sel_copy, "Копіювати") { m.draftCopy() }
+                        IconBtn(R.drawable.ic_sel_cut, "Вирізати") { m.draftCopy(cut = true) }
+                        IconBtn(R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF])) { m.draftFillSel() }
+                        IconBtn(R.drawable.ic_sel_flip, "Дзеркало") { m.draftFlip(true) }
+                        IconBtn(R.drawable.ic_sel_flip, "Перевернути", rotate = 90f) { m.draftFlip(false) }
+                        IconBtn(R.drawable.ic_sel_left, "Вліво") { m.draftNudge(-step, 0) }
+                        IconBtn(R.drawable.ic_sel_up, "Вгору") { m.draftNudge(0, -step) }
+                        IconBtn(R.drawable.ic_sel_down, "Вниз") { m.draftNudge(0, step) }
+                        IconBtn(R.drawable.ic_sel_right, "Вправо") { m.draftNudge(step, 0) }
+                        IconBtn(R.drawable.ic_sel_deselect, "Зняти виділення") { m.commitFloat(); m.draftSel = null }
                     }
                 }
             }
@@ -141,17 +151,17 @@ fun DraftScreen(vm: AppVm) {
             val hPx = with(density) { maxHeight.toPx() }
             fun fit() {
                 val sc = minOf(wPx / d.pw, hPx / d.ph).coerceIn(0.5f, 48f)
-                vm.draftScale = sc
-                vm.draftPanX = (wPx - d.pw * sc) / 2f
-                vm.draftPanY = (hPx - d.ph * sc) / 2f
+                m.draftScale = sc
+                m.draftPanX = (wPx - d.pw * sc) / 2f
+                m.draftPanY = (hPx - d.ph * sc) / 2f
             }
-            LaunchedEffect(wPx, hPx, d.w, d.h, vm.draftScale <= 0f) { if (vm.draftScale <= 0f) fit() }
+            LaunchedEffect(wPx, hPx, d.w, d.h, m.draftScale <= 0f) { if (m.draftScale <= 0f) fit() }
 
             val pb = vm.palBase
-            val img = remember(vm.draftRev, vm.pal, pb, d.w, d.h) { vm.draftBitmap().asImageBitmap() }
+            val img = remember(m.draftRev, vm.pal, pb, d.w, d.h) { m.draftBitmap().asImageBitmap() }
             // підсвітка пікселів, вибраних за кольором
-            val maskImg = remember(vm.draftSel) {
-                val s = vm.draftSel; val m = s?.mask
+            val maskImg = remember(m.draftSel) {
+                val s = m.draftSel; val m = s?.mask
                 if (s == null || m == null) null
                 else android.graphics.Bitmap.createBitmap(
                     IntArray(m.size) { if (m[it]) 0x8840C4FF.toInt() else 0 }, s.w, s.h, android.graphics.Bitmap.Config.ARGB_8888,
@@ -164,8 +174,8 @@ fun DraftScreen(vm: AppVm) {
                         val down = awaitFirstDown()
                         val tool = vm.draftTool
                         fun pix(o: Offset): Pair<Int, Int> {
-                            val sc = vm.draftScale.coerceAtLeast(0.01f)
-                            return Pair(floor((o.x - vm.draftPanX) / sc).toInt(), floor((o.y - vm.draftPanY) / sc).toInt())
+                            val sc = m.draftScale.coerceAtLeast(0.01f)
+                            return Pair(floor((o.x - m.draftPanX) / sc).toInt(), floor((o.y - m.draftPanY) / sc).toInt())
                         }
                         val (sx, sy) = pix(down.position)
                         var lx = sx; var ly = sy
@@ -175,15 +185,15 @@ fun DraftScreen(vm: AppVm) {
                         val col = if (tool == DraftTool.ERASER) 0 else vm.color
                         down.consume()
                         // плаваюча вставка: палець на шматку — тягнемо його, поза ним — торкання закріплює
-                        val fl = vm.draftFloat
+                        val fl = m.draftFloat
                         val floatHit = fl != null && sx in fl.x until fl.x + fl.clip.pw && sy in fl.y until fl.y + fl.clip.ph
                         val fx0 = fl?.x ?: 0; val fy0 = fl?.y ?: 0
                         val mode = vm.draftSelMode
                         val rectSel = fl == null && tool == DraftTool.SELECT && (mode == SelMode.TILES || mode == SelMode.PIXELS)
-                        if (fl == null && tool == DraftTool.SELECT) vm.selGestureStart()
-                        if (rectSel) vm.draftSelect(sx, sy, sx, sy, mode == SelMode.TILES)
+                        if (fl == null && tool == DraftTool.SELECT) m.selGestureStart()
+                        if (rectSel) m.draftSelect(sx, sy, sx, sy, mode == SelMode.TILES)
                         if (fl == null && (tool == DraftTool.PEN || tool == DraftTool.ERASER)) {
-                            d.snapshot(); drew = true; d[sx, sy] = col; vm.draftChanged()
+                            d.snapshot(); drew = true; d[sx, sy] = col; m.draftChanged()
                         }
 
                         while (true) {
@@ -194,15 +204,15 @@ fun DraftScreen(vm: AppVm) {
                                 // два пальці — масштаб і зсув; почату лінію скасовуємо
                                 if (!transform) {
                                     transform = true
-                                    if (drew) { d.cancelLast(); drew = false; vm.draftChanged() }
+                                    if (drew) { d.cancelLast(); drew = false; m.draftChanged() }
                                 }
                                 val zoom = ev.calculateZoom(); val pan = ev.calculatePan(); val c = ev.calculateCentroid()
-                                val old = vm.draftScale
+                                val old = m.draftScale
                                 val ns = (old * zoom).coerceIn(0.5f, 48f)
                                 val k = ns / old
-                                vm.draftPanX = c.x - (c.x - vm.draftPanX) * k + pan.x
-                                vm.draftPanY = c.y - (c.y - vm.draftPanY) * k + pan.y
-                                vm.draftScale = ns
+                                m.draftPanX = c.x - (c.x - m.draftPanX) * k + pan.x
+                                m.draftPanY = c.y - (c.y - m.draftPanY) * k + pan.y
+                                m.draftScale = ns
                                 ev.changes.forEach { it.consume() }
                                 continue
                             }
@@ -214,36 +224,36 @@ fun DraftScreen(vm: AppVm) {
                             val (x, y) = pix(ch.position)
                             if (fl != null) {
                                 if (floatHit) {
-                                    val sc = vm.draftScale.coerceAtLeast(0.01f)
+                                    val sc = m.draftScale.coerceAtLeast(0.01f)
                                     val tot = ch.position - down.position
-                                    vm.moveFloatTo(fx0 + (tot.x / sc).roundToInt(), fy0 + (tot.y / sc).roundToInt())
-                                } else { vm.draftPanX += delta.x; vm.draftPanY += delta.y }
+                                    m.moveFloatTo(fx0 + (tot.x / sc).roundToInt(), fy0 + (tot.y / sc).roundToInt())
+                                } else { m.draftPanX += delta.x; m.draftPanY += delta.y }
                                 continue
                             }
                             when (tool) {
                                 DraftTool.PEN, DraftTool.ERASER -> if (x != lx || y != ly) {
-                                    d.line(lx, ly, x, y, col); lx = x; ly = y; vm.draftChanged()
+                                    d.line(lx, ly, x, y, col); lx = x; ly = y; m.draftChanged()
                                 }
-                                DraftTool.SELECT -> if (rectSel) vm.draftSelect(sx, sy, x, y, mode == SelMode.TILES)
-                                DraftTool.HAND -> { vm.draftPanX += delta.x; vm.draftPanY += delta.y }
+                                DraftTool.SELECT -> if (rectSel) m.draftSelect(sx, sy, x, y, mode == SelMode.TILES)
+                                DraftTool.HAND -> { m.draftPanX += delta.x; m.draftPanY += delta.y }
                                 else -> {}
                             }
                         }
                         if (fl != null) {
-                            if (!transform && !floatHit && moved < 24f) vm.commitFloat()
+                            if (!transform && !floatHit && moved < 24f) m.commitFloat()
                         } else if (!transform && moved < 24f) when (tool) {
-                            DraftTool.FILL -> if (d[sx, sy] >= 0) { d.snapshot(); d.fill(sx, sy, vm.color); vm.draftChanged() }
+                            DraftTool.FILL -> if (d[sx, sy] >= 0) { d.snapshot(); d.fill(sx, sy, vm.color); m.draftChanged() }
                             DraftTool.PICK -> { val v = d[sx, sy]; if (v >= 0) vm.color = v }
-                            DraftTool.PASTE -> if (vm.draftPasteMode == PasteMode.MOVE) vm.draftPasteFloat(sx, sy) else vm.draftPaste(sx, sy)
-                            DraftTool.SELECT -> if (!rectSel) vm.draftSelectColor(sx, sy, mode == SelMode.WAND)
+                            DraftTool.PASTE -> if (vm.draftPasteMode == PasteMode.MOVE) m.draftPasteFloat(sx, sy) else m.draftPaste(sx, sy)
+                            DraftTool.SELECT -> if (!rectSel) m.draftSelectColor(sx, sy, mode == SelMode.WAND)
                             else -> {}
                         }
                     }
                 },
             ) {
-                val sc = vm.draftScale
+                val sc = m.draftScale
                 if (sc <= 0f) return@Canvas
-                val px0 = vm.draftPanX; val py0 = vm.draftPanY
+                val px0 = m.draftPanX; val py0 = m.draftPanY
                 val dw = d.pw * sc; val dh = d.ph * sc
                 drawImage(
                     img, dstOffset = IntOffset(px0.roundToInt(), py0.roundToInt()),
@@ -266,10 +276,10 @@ fun DraftScreen(vm: AppVm) {
                         for (y in 1 until d.h) { val Y = py0 + y * 8 * sc; if (Y in top..bottom) drawLine(c, Offset(left, Y), Offset(right, Y)) }
                     }
                 }
-                vm.draftSel?.let { s ->
+                m.draftSel?.let { s ->
                     val tl = Offset(px0 + s.x * sc, py0 + s.y * sc)
                     val sz = Size(s.w * sc, s.h * sc)
-                    if (vm.draftFloat != null) {
+                    if (m.draftFloat != null) {
                         // шматок, який ще можна рухати — помаранчева рамка
                         drawRect(Color(0xFFFFB300), tl, sz, style = Stroke(4f))
                     } else if (maskImg != null) {
@@ -374,7 +384,7 @@ fun DraftScreen(vm: AppVm) {
         // --- кольори ---
         ColorStrip(vm)
         Text(
-            if (vm.draftFloat != null) "Тягни шматок пальцем • торкнись поза ним — закріпити"
+            if (m.draftFloat != null) "Тягни шматок пальцем • торкнись поза ним — закріпити"
             else when (vm.draftTool) {
                 DraftTool.SELECT -> when (vm.draftSelMode) {
                     SelMode.TILES -> if (vm.draftSelAdd) "Додавання: проведи пальцем — тайли приєднаються до виділення" else "Проведи пальцем, щоб виділити тайли • стрілки зсувають на тайл"

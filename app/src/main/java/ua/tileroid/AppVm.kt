@@ -158,7 +158,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var palRow by mutableIntStateOf(0)
     var color by mutableIntStateOf(1)
     var tool by mutableStateOf(Tool.PEN)
-    var editor by mutableStateOf<EditorTarget?>(null)
+    var editor by mutableStateOf<EditorTarget?>(null); private set
     val palBase: Int get() = TileRender.palBase(fmt, palRow)
 
     // ---------- різне ----------
@@ -184,23 +184,17 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var tmKind by mutableStateOf(Tilemap.Kind.GBA16)
     var tmImage by mutableStateOf<Bitmap?>(null)
 
-    // ---------- чернетка ----------
-    val draft = Draft(32, 32)
+    // ---------- полотна: чернетка і редактор тайлів ----------
+    val draftModel = CanvasModel(this, Draft(32, 32), "Чернетка")
     private val draftFile get() = File(ctx.filesDir, "draft.bin")
-    var draftRev by mutableIntStateOf(0); private set
+    var editorModel by mutableStateOf<CanvasModel?>(null); private set
+    // спільні налаштування інструментів (однакові для чернетки й редактора)
     var draftTool by mutableStateOf(DraftTool.PEN)
-    var draftSel by mutableStateOf<DraftSel?>(null)
     var draftSelMode by mutableStateOf(SelMode.TILES)
     var draftPasteMode by mutableStateOf(PasteMode.SIMPLE)
     /** Режим «додати до виділення»: нове виділення об'єднується з наявним. */
     var draftSelAdd by mutableStateOf(false)
-    private var selBase: DraftSel? = null
-    var draftFloat by mutableStateOf<FloatPiece?>(null); private set
     var draftGrid by mutableStateOf(true)
-    /** Масштаб (екранних пікселів на піксель полотна); 0 = підігнати під екран. */
-    var draftScale by mutableFloatStateOf(0f)
-    var draftPanX by mutableFloatStateOf(0f)
-    var draftPanY by mutableFloatStateOf(0f)
 
     init { restore() }
 
@@ -254,7 +248,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val bl = minOf(block, cols)
         val x = tx.coerceIn(0, maxOf(0, cols - bl))
         val y = maxOf(0, ty)
-        editor = EditorTarget(offset, x, y, cols, bl, bl)
+        startEditor(EditorTarget(offset, x, y, cols, bl, bl))
     }
 
     // ================= Запис і скасування =================
@@ -276,6 +270,55 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun redo() { if (history.redo(buf ?: return) == null) toast("Нічого повторювати") else changed() }
 
     // ================= Редактор тайлів =================
+
+    private var editStart = 0
+    private var editOld: ByteArray? = null
+
+    /** Відкриває блок тайлів на полотні з інструментами (як у чернетці). */
+    fun startEditor(t: EditorTarget) {
+        closeEditor()
+        val b = buf ?: return
+        val px = readBlock(t)
+        val d = Draft(t.bw, t.bh)
+        d.setPixels(t.bw, t.bh, IntArray(px.size) { maxOf(0, px[it]) })
+        val r = span(t)
+        editStart = r.first
+        editOld = b.read(r.first, r.count())
+        editor = t
+        editorModel = CanvasModel(this, d, "Редактор") { writeEditorBack() }
+    }
+
+    /** Записує пікселі полотна редактора в тайли ROM (без запису в історію — вона одна на весь сеанс). */
+    private fun writeEditorBack() {
+        val t = editor ?: return
+        val m = editorModel ?: return
+        val b = buf ?: return
+        val f = fmt; val bpt = f.bytesPerTile; val mask = f.colors - 1
+        val d = m.draft
+        for (j in 0 until t.bh) for (i in 0 until t.bw) {
+            val off = tileOff(t, i, j)
+            if (off < 0 || off + bpt > b.size) continue
+            val bytes = ByteArray(bpt)
+            for (k in 0 until 64) f.set(bytes, 0, k % 8, k / 8, d[i * 8 + k % 8, j * 8 + k / 8] and mask)
+            b.write(off, bytes)
+        }
+        rev++
+    }
+
+    /** Закриває редактор: усі зміни сеансу стають одним кроком «Скасувати» для ROM. */
+    fun closeEditor() {
+        val old = editOld
+        val b = buf
+        if (editor != null && old != null && b != null) {
+            editorModel?.commitFloat()
+            writeEditorBack()
+            history.record(editStart, old, b.read(editStart, old.size))
+        }
+        editOld = null
+        editor = null
+        editorModel = null
+        changed()
+    }
 
     fun tileOff(t: EditorTarget, tx: Int, ty: Int) = t.base + ((t.ty + ty) * t.cols + (t.tx + tx)) * fmt.bytesPerTile
 
@@ -464,7 +507,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (s.w > 8 || s.h > 8) { toast("Для редактора виділи не більше 8×8 тайлів"); return }
         val rel = (s.origin - offset) / fmt.bytesPerTile
         val ty = Math.floorDiv(rel, cols); val tx = Math.floorMod(rel, cols)
-        editor = EditorTarget(offset, tx, ty, cols, s.w, s.h)
+        startEditor(EditorTarget(offset, tx, ty, cols, s.w, s.h))
     }
 
     /** Картинка з виділення (або з буфера), для збереження в PNG. */
@@ -479,179 +522,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         return Bitmap.createBitmap(pw, h * 8, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, pw, 0, 0, pw, h * 8) }
     }
 
-    // ================= Чернетка =================
+    // ================= Імпорт картинки в полотно =================
 
-    fun draftChanged() { draftRev++ }
-
-    // ---------- плаваюча вставка ----------
-
-    fun draftPasteFloat(px: Int, py: Int) {
-        val c = clip ?: run { toast("Буфер порожній: скопіюй тайли з ROM або з чернетки"); return }
-        commitFloat()
-        draft.snapshot()
-        val f = FloatPiece(0, 0, c, draft.px.copyOf())
-        f.x = clampFloatX(f, if (c.tileAligned) Math.floorDiv(px, 8) * 8 else px)
-        f.y = clampFloatY(f, if (c.tileAligned) Math.floorDiv(py, 8) * 8 else py)
-        draftFloat = f
-        applyFloat(f)
-    }
-
-    private fun clampFloatX(f: FloatPiece, x: Int) = x.coerceIn(0, maxOf(0, draft.pw - f.clip.pw))
-    private fun clampFloatY(f: FloatPiece, y: Int) = y.coerceIn(0, maxOf(0, draft.ph - f.clip.ph))
-
-    private fun applyFloat(f: FloatPiece) {
-        if (f.base.size != draft.px.size) { draftFloat = null; return }
-        System.arraycopy(f.base, 0, draft.px, 0, f.base.size)
-        val c = f.clip
-        draft.putRegion(f.x, f.y, c.pw, c.ph, c.px, c.mask)
-        val cw = minOf(c.pw, draft.pw - f.x); val ch = minOf(c.ph, draft.ph - f.y)
-        draftSel = DraftSel(f.x, f.y, cw, ch, c.mask?.let { m -> BooleanArray(cw * ch) { m[(it / cw) * c.pw + it % cw] } }, maskByTiles = c.tileAligned)
-        draftChanged()
-    }
-
-    /** Ставить плаваючий шматок у нову позицію (у пікселях полотна). */
-    fun moveFloatTo(x: Int, y: Int) {
-        val f = draftFloat ?: return
-        var nx = x; var ny = y
-        if (f.clip.tileAligned) { nx = Math.floorDiv(nx + 4, 8) * 8; ny = Math.floorDiv(ny + 4, 8) * 8 }
-        nx = clampFloatX(f, nx); ny = clampFloatY(f, ny)
-        if (nx == f.x && ny == f.y) return
-        f.x = nx; f.y = ny
-        applyFloat(f)
-    }
-
-    /** Закріплює плаваючий шматок на полотні. */
-    fun commitFloat() { draftFloat = null }
-
-    fun draftUndo() { commitFloat(); if (draft.undo()) { clampDraftSel(); draftChanged() } else toast("Нічого скасовувати") }
-    fun draftRedo() { commitFloat(); if (draft.redo()) { clampDraftSel(); draftChanged() } else toast("Нічого повторювати") }
-
-    private fun clampDraftSel() {
-        val s = draftSel ?: return
-        if (s.x + s.w > draft.pw || s.y + s.h > draft.ph) draftSel = null
-    }
-
-    /** Викликається на початку жесту виділення: запам'ятовує, до чого додавати. */
-    fun selGestureStart() {
-        commitFloat()
-        selBase = if (draftSelAdd) draftSel else null
-    }
-
-    /** Об'єднання двох виділень у одне (рамка + маска). */
-    private fun union(a: DraftSel, b: DraftSel): DraftSel {
-        val x0 = minOf(a.x, b.x); val y0 = minOf(a.y, b.y)
-        val x1 = maxOf(a.x + a.w, b.x + b.w); val y1 = maxOf(a.y + a.h, b.y + b.h)
-        val w = x1 - x0; val h = y1 - y0
-        val m = BooleanArray(w * h)
-        for (s in listOf(a, b)) for (j in 0 until s.h) for (i in 0 until s.w) {
-            if (s.mask == null || s.mask[j * s.w + i]) m[(s.y - y0 + j) * w + (s.x - x0 + i)] = true
-        }
-        return DraftSel(x0, y0, w, h, m, maskByTiles = a.tileAligned && b.tileAligned)
-    }
-
-    private fun setSel(n: DraftSel) { draftSel = selBase?.let { union(it, n) } ?: n }
-
-    /** Виділення між двома точками (у пікселях); snap — вирівняти по тайлах. */
-    fun draftSelect(ax: Int, ay: Int, bx: Int, by: Int, snap: Boolean) {
-        commitFloat()
-        var x0 = minOf(ax, bx); var x1 = maxOf(ax, bx); var y0 = minOf(ay, by); var y1 = maxOf(ay, by)
-        if (snap) {
-            x0 = Math.floorDiv(x0, 8) * 8; y0 = Math.floorDiv(y0, 8) * 8
-            x1 = Math.floorDiv(x1, 8) * 8 + 7; y1 = Math.floorDiv(y1, 8) * 8 + 7
-        }
-        x0 = x0.coerceIn(0, draft.pw - 1); x1 = x1.coerceIn(0, draft.pw - 1)
-        y0 = y0.coerceIn(0, draft.ph - 1); y1 = y1.coerceIn(0, draft.ph - 1)
-        setSel(DraftSel(x0, y0, x1 - x0 + 1, y1 - y0 + 1))
-    }
-
-    fun draftSelectColor(px: Int, py: Int, contiguous: Boolean) {
-        commitFloat()
-        val r = draft.colorMask(px, py, contiguous) ?: return
-        val (b, m) = r
-        setSel(DraftSel(b[0], b[1], b[2], b[3], m))
-    }
-
-    fun draftCopy(cut: Boolean = false) {
-        commitFloat()
-        val s = draftSel ?: run { toast("Спершу виділи"); return }
-        clip = TileClip(s.w, s.h, draft.region(s.x, s.y, s.w, s.h), "Чернетка", s.tileAligned, s.mask?.copyOf())
-        if (cut) { draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask); draftChanged() }
-        toast((if (cut) "Вирізано" else "Скопійовано") + " ${s.w}×${s.h} пікс. Вставити можна тут або на вкладці «Тайли»")
-    }
-
-    /** Вставка: шматки, вирізані по тайлах, стають по сітці тайлів; інші — точно в піксель. */
-    fun draftPaste(px: Int, py: Int) {
-        commitFloat()
-        val c = clip ?: run { toast("Буфер порожній: скопіюй тайли з ROM або з чернетки"); return }
-        val x = if (c.tileAligned) Math.floorDiv(px, 8) * 8 else px
-        val y = if (c.tileAligned) Math.floorDiv(py, 8) * 8 else py
-        if (x !in 0 until draft.pw || y !in 0 until draft.ph) return
-        draft.snapshot()
-        draft.putRegion(x, y, c.pw, c.ph, c.px, c.mask)
-        val cw = minOf(c.pw, draft.pw - x); val ch = minOf(c.ph, draft.ph - y)
-        draftSel = DraftSel(x, y, cw, ch, c.mask?.let { m -> BooleanArray(cw * ch) { m[(it / cw) * c.pw + it % cw] } }, maskByTiles = c.tileAligned)
-        draftChanged()
-    }
-
-    fun draftFillSel() {
-        commitFloat()
-        val s = draftSel ?: return
-        draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, color, s.mask); draftChanged()
-    }
-
-    fun draftFlip(horizontal: Boolean) {
-        commitFloat()
-        val s = draftSel ?: return
-        val data = draft.region(s.x, s.y, s.w, s.h)
-        fun src(i: Int): Int { val x = i % s.w; val y = i / s.w; return if (horizontal) y * s.w + (s.w - 1 - x) else (s.h - 1 - y) * s.w + x }
-        val fd = IntArray(data.size) { data[src(it)] }
-        val fm = s.mask?.let { m -> BooleanArray(m.size) { m[src(it)] } }
-        draft.snapshot()
-        draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask)
-        draft.putRegion(s.x, s.y, s.w, s.h, fd, fm)
-        draftSel = s.copy(mask = fm)
-        draftChanged()
-    }
-
-    // «Плаваюче» виділення: поки його рухаєш стрілками, те, що під ним, не псується
-    private var floatBase: IntArray? = null
-    private var floatData: IntArray? = null
-    private var floatRev = -1
-
-    /** Пересуває виділений шматок; на місці, звідки він поїхав, лишається колір 0. */
-    fun draftNudge(dx: Int, dy: Int) {
-        draftFloat?.let { f -> moveFloatTo(f.x + dx, f.y + dy); return }
-        val s = draftSel ?: return
-        val nx = (s.x + dx).coerceIn(0, draft.pw - s.w); val ny = (s.y + dy).coerceIn(0, draft.ph - s.h)
-        if (nx == s.x && ny == s.y) return
-        if (floatBase == null || floatRev != draftRev || floatBase!!.size != draft.px.size) {
-            floatData = draft.region(s.x, s.y, s.w, s.h)
-            draft.snapshot()
-            draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask)
-            floatBase = draft.px.copyOf()
-        }
-        val base = floatBase!!
-        System.arraycopy(base, 0, draft.px, 0, base.size)
-        draft.putRegion(nx, ny, s.w, s.h, floatData!!, s.mask)
-        draftSel = s.copy(x = nx, y = ny)
-        draftChanged()
-        floatRev = draftRev
-    }
-
-    fun draftResize(w: Int, h: Int) {
-        commitFloat()
-        draft.snapshot(); draft.resize(w, h); draftSel = null; draftScale = 0f; draftChanged()
-    }
-
-    fun draftClear() { commitFloat(); draft.snapshot(); draft.clear(); draftSel = null; draftChanged() }
-
-    fun draftBitmap(): Bitmap {
-        val pb = palBase; val p = pal
-        val out = IntArray(draft.px.size) { p[(pb + draft.px[it]) and 0xFF] }
-        return Bitmap.createBitmap(draft.pw, draft.ph, Bitmap.Config.ARGB_8888).apply { setPixels(out, 0, draft.pw, 0, 0, draft.pw, draft.ph) }
-    }
-
-    fun draftImportPng(uri: Uri) {
+    fun canvasImportPng(m: CanvasModel, uri: Uri) {
         val p = pal; val base = palBase; val n = minOf(fmt.colors, 256)
         task("Імпортую картинку…") {
             val bmp = ctx.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }
@@ -664,8 +537,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             for (y in 0 until minOf(bmp.height, th * 8)) for (x in 0 until minOf(bmp.width, pw))
                 data[y * pw + x] = TileRender.nearest(src[y * bmp.width + x], p, base, n)
             ui {
-                commitFloat(); draft.snapshot(); draft.setPixels(tw, th, data)
-                draftSel = null; draftScale = 0f; draftChanged()
+                m.commitFloat(); m.draft.snapshot(); m.draft.setPixels(tw, th, data)
+                m.draftSel = null; m.draftScale = 0f; m.draftChanged()
                 toast("Картинку ${bmp.width}×${bmp.height} завантажено в чернетку (${tw}×${th} тайлів)")
             }
         }
@@ -737,7 +610,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val r = mapRom()
         val inf = RomInfo.detect(r, name)
         ui {
-            lz = null; editor = null
+            lz = null; editor = null; editorModel = null; editOld = null
             rom = r; romName = name; romUri = uri; info = inf
             romHistory.clear()
             fmtId = inf.formatId; pal = Pal.gray(fmt.bpp); palIsDefault = true
@@ -1016,7 +889,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     /** Викликається, коли програма йде у фон: зберігаємо зміни, щоб нічого не втратити. */
     fun persist() {
         savePrefs()
-        try { DataOutputStream(draftFile.outputStream().buffered()).use { draft.save(it) } } catch (_: Exception) {}
+        try { DataOutputStream(draftFile.outputStream().buffered()).use { draftModel.draft.save(it) } } catch (_: Exception) {}
         val r = rom ?: return
         try {
             val tmp = File(ctx.filesDir, "overlay.tmp")
@@ -1027,7 +900,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     private fun restore() {
         try {
-            if (draftFile.exists()) DataInputStream(draftFile.inputStream().buffered()).use { draft.load(it) }
+            if (draftFile.exists()) DataInputStream(draftFile.inputStream().buffered()).use { draftModel.draft.load(it) }
         } catch (_: Exception) {}
         try {
             cols = prefs.getInt("cols", 16); block = prefs.getInt("block", 1); grid = prefs.getBoolean("grid", false)
