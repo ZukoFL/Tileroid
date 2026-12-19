@@ -89,6 +89,8 @@ fun PaletteScreen(vm: AppVm) {
                 R.drawable.ic_tool_sel_color, "Стандартні палітри",
                 listOf(
                     MenuItem("Сіра палітра") { vm.grayPalette() },
+                    MenuItem("Сіра зворотна (білий → чорний)") { vm.grayReversePalette() },
+                    MenuItem("Tile Layer Pro") { vm.loadPalette(Pal.TILE_LAYER_PRO, 0); vm.toast("Завантажено палітру Tile Layer Pro") },
                     MenuItem("Кольори NES (64)") { vm.loadPalette(Pal.NES_MASTER, 0); vm.toast("Завантажено 64 кольори NES у слоти 0–63") },
                 ),
             )

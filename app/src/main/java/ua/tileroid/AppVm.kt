@@ -671,6 +671,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun grayPalette() { pal = Pal.gray(fmt.bpp); palIsDefault = true }
+    fun grayReversePalette() { pal = Pal.grayReverse(fmt.bpp); palIsDefault = false }
 
     fun loadPalette(colors: IntArray, at: Int) {
         val p = pal.copyOf()
