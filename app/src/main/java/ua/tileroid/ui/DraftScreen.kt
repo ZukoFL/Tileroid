@@ -87,6 +87,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
     var toolsOpen by remember { mutableStateOf(false) }
     var sub by remember { mutableStateOf<DraftTool?>(null) }
     var sizeDialog by remember { mutableStateOf(false) }
+    var pngMenu by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         // --- інструменти ---
@@ -96,11 +97,25 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                 IconBtn(R.drawable.ic_bar_redo, "Повторити") { m.draftRedo() }
                 IconBtn(R.drawable.ic_cv_grid, "Сітка", active = vm.draftGrid) { vm.draftGrid = !vm.draftGrid }
                 IconBtn(R.drawable.ic_cv_fit, "Вмістити") { m.draftScale = 0f }
-                if (!editor) {
-                    IconBtn(R.drawable.ic_cv_size, "Розмір полотна") { sizeDialog = true }
-                    IconBtn(R.drawable.ic_cv_import, "Імпорт PNG") { pngIn.launch(arrayOf("image/*")) }
+                if (!editor) IconBtn(R.drawable.ic_cv_size, "Розмір полотна") { sizeDialog = true }
+                // PNG: одна кнопка з вибором імпорту / експорту (у редакторі — лише експорт)
+                Box {
+                    IconBtn(R.drawable.ic_sel_png, "PNG") {
+                        if (editor) pngOut.launch("tiles.png") else pngMenu = true
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = pngMenu, onDismissRequest = { pngMenu = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Імпорт PNG") },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_cv_import), null, modifier = Modifier.size(22.dp)) },
+                            onClick = { pngMenu = false; pngIn.launch(arrayOf("image/*")) },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Експорт PNG") },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_cv_export), null, modifier = Modifier.size(22.dp)) },
+                            onClick = { pngMenu = false; pngOut.launch("draft.png") },
+                        )
+                    }
                 }
-                IconBtn(R.drawable.ic_cv_export, "Експорт PNG") { pngOut.launch(if (editor) "tiles.png" else "draft.png") }
                 IconBtn(R.drawable.ic_cv_clear, "Очистити") {
                     vm.confirm = Confirm(
                         if (editor) "Очистити блок?" else "Очистити чернетку?",
