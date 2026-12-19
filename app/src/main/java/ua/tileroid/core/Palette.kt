@@ -43,6 +43,43 @@ object Pal {
         0xB8CCC8, 0xA20EDD, 0xD4281F, 0xB36DDF, 0xA7D7ED, 0x549990, 0x41BE88, 0xA7BC9D, 0x01381B, 0xA0A091, 0xF6D4CF, 0xD7CD76, 0x8A316D, 0x3BD022, 0xD35077, 0x803055,
     ).map { it or 0xFF000000.toInt() }.toIntArray()
 
+    private fun repeat256(base: IntArray) = IntArray(256) { base[it % base.size] or 0xFF000000.toInt() }
+
+    /** Game Boy: 4 зелені відтінки, колір 0 — найсвітліший (як у більшості ігор GB). Повторюється в кожному ряду. */
+    val GAME_BOY = repeat256(intArrayOf(0x9BBC0F, 0x8BAC0F, 0x306230, 0x0F380F))
+
+    /** Класичні 16 кольорів VGA / Windows. Повторюються в кожному ряду. */
+    val VGA16 = repeat256(
+        intArrayOf(
+            0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
+            0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
+        ),
+    )
+
+    /**
+     * Контрастна: колір 0 — чорний, а сусідні номери максимально відрізняються
+     * (відтінок крокує «золотим кутом», яскравість чергується). Щоб бачити, де який номер кольору.
+     */
+    val CONTRAST: IntArray = IntArray(256) { i ->
+        if (i == 0) 0xFF000000.toInt() else {
+            val h = (i * 0.618034f) % 1f
+            val v = floatArrayOf(1f, 0.72f, 0.5f)[i % 3]
+            hsv(h, 0.85f, v)
+        }
+    }
+
+    private fun hsv(h: Float, s: Float, v: Float): Int {
+        val k = h * 6f
+        val sector = k.toInt() % 6
+        val f = k - k.toInt()
+        val p = v * (1 - s); val q = v * (1 - f * s); val t = v * (1 - (1 - f) * s)
+        val (r, g, b) = when (sector) {
+            0 -> Triple(v, t, p); 1 -> Triple(q, v, p); 2 -> Triple(p, v, t)
+            3 -> Triple(p, q, v); 4 -> Triple(t, p, v); else -> Triple(v, p, q)
+        }
+        return argb((r * 255).toInt(), (g * 255).toInt(), (b * 255).toInt())
+    }
+
     fun argb(r: Int, g: Int, b: Int): Int =
         (0xFF shl 24) or ((r and 255) shl 16) or ((g and 255) shl 8) or (b and 255)
 
