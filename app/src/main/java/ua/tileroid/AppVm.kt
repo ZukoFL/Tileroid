@@ -33,7 +33,14 @@ enum class Tab(val title: String, val icon: String) {
 
 enum class Tool(val title: String) { PEN("Олівець"), FILL("Заливка"), PICK("Піпетка") }
 
-data class EditorTarget(val base: Int, val tx: Int, val ty: Int, val cols: Int, val block: Int)
+/** Блок тайлів для редактора: bw×bh тайлів, лівий верхній — (tx, ty) у сітці з cols стовпців від base. */
+data class EditorTarget(val base: Int, val tx: Int, val ty: Int, val cols: Int, val bw: Int, val bh: Int)
+
+/** Виділений прямокутник тайлів: origin — адреса лівого верхнього тайла. */
+data class TileSel(val origin: Int, val w: Int, val h: Int, val cols: Int)
+
+/** Скопійовані тайли: зберігаються як номери кольорів, тож вставляються навіть в інший формат чи ROM. */
+class TileClip(val w: Int, val h: Int, val tiles: List<IntArray>, val fmtTitle: String)
 
 class LzView(val buf: MemBuf, val off: Int, val compSize: Int, val type: CompType) {
     val history = History()
@@ -156,6 +163,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun move(delta: Int) = goto(offset + delta)
 
     fun setFormat(id: String) {
+        if (id != fmtId) { sel = null; pasteMode = false }
         fmtId = id
         if (palIsDefault) pal = Pal.gray(fmt.bpp)
         val maxRow = if (fmt.bpp >= 8) 0 else 256 / fmt.colors - 1
@@ -164,10 +172,10 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun openEditor(tx: Int, ty: Int) {
-        val bl = block
+        val bl = minOf(block, cols)
         val x = tx.coerceIn(0, maxOf(0, cols - bl))
         val y = maxOf(0, ty)
-        editor = EditorTarget(offset, x, y, cols, bl)
+        editor = EditorTarget(offset, x, y, cols, bl, bl)
     }
 
     // ================= Запис і скасування =================
@@ -195,9 +203,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     /** Пікселі блоку (індекси кольорів), -1 = поза файлом. */
     fun readBlock(t: EditorTarget): IntArray {
         val b = buf ?: return IntArray(0)
-        val f = fmt; val n = t.block * 8; val bpt = f.bytesPerTile
-        val out = IntArray(n * n) { -1 }
-        for (j in 0 until t.block) for (i in 0 until t.block) {
+        val f = fmt; val n = t.bw * 8; val bpt = f.bytesPerTile
+        val out = IntArray(n * t.bh * 8) { -1 }
+        for (j in 0 until t.bh) for (i in 0 until t.bw) {
             val off = tileOff(t, i, j)
             if (off < 0 || off + bpt > b.size) continue
             val d = b.read(off, bpt)
@@ -225,7 +233,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private fun span(t: EditorTarget): IntRange {
         val b = buf ?: return IntRange.EMPTY
         val s = tileOff(t, 0, 0).coerceIn(0, b.size)
-        val e = (tileOff(t, t.block - 1, t.block - 1) + fmt.bytesPerTile).coerceIn(0, b.size)
+        val e = (tileOff(t, t.bw - 1, t.bh - 1) + fmt.bytesPerTile).coerceIn(0, b.size)
         return s until e
     }
 
@@ -245,21 +253,21 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun flip(t: EditorTarget, horizontal: Boolean) {
-        val px = readBlock(t); val n = t.block * 8
+        val px = readBlock(t); val n = t.bw * 8; val m = t.bh * 8
         beginStroke(t)
         val pts = ArrayList<Triple<Int, Int, Int>>()
-        for (y in 0 until n) for (x in 0 until n) {
-            val v = if (horizontal) px[y * n + (n - 1 - x)] else px[(n - 1 - y) * n + x]
+        for (y in 0 until m) for (x in 0 until n) {
+            val v = if (horizontal) px[y * n + (n - 1 - x)] else px[(m - 1 - y) * n + x]
             if (v >= 0) pts.add(Triple(x, y, v))
         }
         setPixels(t, pts); endStroke()
     }
 
     fun fill(t: EditorTarget, sx: Int, sy: Int) {
-        val px = readBlock(t); val n = t.block * 8
+        val px = readBlock(t); val n = t.bw * 8; val m = t.bh * 8
         val from = px[sy * n + sx]
         if (from < 0 || from == color) return
-        val seen = BooleanArray(n * n)
+        val seen = BooleanArray(n * m)
         val stack = ArrayDeque<Int>(); stack.add(sy * n + sx)
         val pts = ArrayList<Triple<Int, Int, Int>>()
         while (stack.isNotEmpty()) {
@@ -269,9 +277,118 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             val x = p % n; val y = p / n
             pts.add(Triple(x, y, color))
             if (x > 0) stack.add(p - 1); if (x < n - 1) stack.add(p + 1)
-            if (y > 0) stack.add(p - n); if (y < n - 1) stack.add(p + n)
+            if (y > 0) stack.add(p - n); if (y < m - 1) stack.add(p + n)
         }
         beginStroke(t); setPixels(t, pts); endStroke()
+    }
+
+    // ================= Виділення, копіювання, вставка =================
+
+    var selMode by mutableStateOf(false)
+    var pasteMode by mutableStateOf(false)
+    var sel by mutableStateOf<TileSel?>(null)
+    var clip by mutableStateOf<TileClip?>(null)
+
+    /** Виділення, дійсне для поточної ширини ряду (якщо ширину змінили — його не видно). */
+    val activeSel: TileSel? get() = sel?.takeIf { it.cols == cols }
+
+    fun selectRect(ax: Int, ay: Int, bx: Int, by: Int) {
+        val x0 = minOf(ax, bx); val x1 = maxOf(ax, bx); val y0 = minOf(ay, by); val y1 = maxOf(ay, by)
+        sel = TileSel(offset + (y0 * cols + x0) * fmt.bytesPerTile, x1 - x0 + 1, y1 - y0 + 1, cols)
+    }
+
+    fun selectAllVisible() { selectRect(0, 0, cols - 1, viewRows - 1) }
+
+    private fun selTileOff(s: TileSel, i: Int, j: Int) = s.origin + (j * s.cols + i) * fmt.bytesPerTile
+
+    private fun readSel(s: TileSel): List<IntArray> {
+        val b = buf ?: return emptyList()
+        val bpt = fmt.bytesPerTile
+        return (0 until s.h).flatMap { j ->
+            (0 until s.w).map { i ->
+                val o = selTileOff(s, i, j)
+                if (o >= 0 && o + bpt <= b.size) TileRender.tileIndices(b, o, fmt) else IntArray(64)
+            }
+        }
+    }
+
+    /** Записує тайли в прямокутник одним кроком історії (одне «Скасувати»). */
+    private fun writeTiles(s: TileSel, tiles: List<IntArray>) {
+        val b = buf ?: return
+        val f = fmt; val bpt = f.bytesPerTile
+        val start = s.origin.coerceIn(0, b.size)
+        val end = (selTileOff(s, s.w - 1, s.h - 1) + bpt).coerceIn(0, b.size)
+        if (end <= start) { toast("Поза файлом"); return }
+        val old = b.read(start, end - start)
+        val nw = old.copyOf()
+        val mask = f.colors - 1
+        for (j in 0 until s.h) for (i in 0 until s.w) {
+            val o = selTileOff(s, i, j) - start
+            if (o < 0 || o + bpt > nw.size) continue
+            val px = tiles[j * s.w + i]
+            for (k in 0 until 64) f.set(nw, o, k % 8, k / 8, px[k] and mask)
+        }
+        b.write(start, nw)
+        history.record(start, old, nw)
+        changed()
+    }
+
+    fun copySel(cut: Boolean = false) {
+        val s = activeSel ?: run { toast("Спершу виділи тайли"); return }
+        clip = TileClip(s.w, s.h, readSel(s), fmt.title)
+        if (cut) writeTiles(s, List(s.w * s.h) { IntArray(64) })
+        toast((if (cut) "Вирізано" else "Скопійовано") + " ${s.w}×${s.h} тайлів. Натисни «Вставити» і торкнись місця")
+    }
+
+    fun clearSel() {
+        val s = activeSel ?: return
+        writeTiles(s, List(s.w * s.h) { IntArray(64) { color } })
+    }
+
+    fun pasteAt(tx: Int, ty: Int) {
+        val c = clip ?: run { toast("Буфер порожній"); return }
+        val x = tx.coerceIn(0, maxOf(0, cols - 1))
+        val w = minOf(c.w, cols - x)
+        val s = TileSel(offset + (ty * cols + x) * fmt.bytesPerTile, w, c.h, cols)
+        val tiles = (0 until c.h).flatMap { j -> (0 until w).map { i -> c.tiles[j * c.w + i] } }
+        writeTiles(s, tiles)
+        sel = s; pasteMode = false
+        toast(if (w < c.w) "Вставлено, але обрізано справа: не влізло в ряд" else "Вставлено ${c.w}×${c.h} тайлів")
+    }
+
+    /** Дзеркалить виділення: міняє тайли місцями і віддзеркалює пікселі в них. */
+    fun flipSel(horizontal: Boolean) {
+        val s = activeSel ?: return
+        val src = readSel(s)
+        val out = ArrayList<IntArray>()
+        for (j in 0 until s.h) for (i in 0 until s.w) {
+            val t = if (horizontal) src[j * s.w + (s.w - 1 - i)] else src[(s.h - 1 - j) * s.w + i]
+            out.add(IntArray(64) { k ->
+                val x = k % 8; val y = k / 8
+                if (horizontal) t[y * 8 + 7 - x] else t[(7 - y) * 8 + x]
+            })
+        }
+        writeTiles(s, out)
+    }
+
+    fun editSel() {
+        val s = activeSel ?: return
+        if (s.w > 8 || s.h > 8) { toast("Для редактора виділи не більше 8×8 тайлів"); return }
+        val rel = (s.origin - offset) / fmt.bytesPerTile
+        val ty = Math.floorDiv(rel, cols); val tx = Math.floorMod(rel, cols)
+        editor = EditorTarget(offset, tx, ty, cols, s.w, s.h)
+    }
+
+    /** Картинка з виділення (або з буфера), для збереження в PNG. */
+    fun selBitmap(): Bitmap? {
+        val s = activeSel
+        val tiles: List<IntArray>; val w: Int; val h: Int
+        if (s != null) { tiles = readSel(s); w = s.w; h = s.h }
+        else { val c = clip ?: return null; tiles = c.tiles; w = c.w; h = c.h }
+        val pw = w * 8; val px = IntArray(pw * h * 8); val pb = palBase
+        for (j in 0 until h) for (i in 0 until w) for (k in 0 until 64)
+            px[(j * 8 + k / 8) * pw + i * 8 + k % 8] = pal[(pb + tiles[j * w + i][k]) and 0xFF]
+        return Bitmap.createBitmap(pw, h * 8, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, pw, 0, 0, pw, h * 8) }
     }
 
     // ================= Палітра =================
@@ -397,6 +514,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             palRow = 0; color = 1; offset = 0; cursor = 0; ptrMode = inf.ptrMode
             textHits = emptyList(); relHits = emptyList(); ptrHits = emptyList(); compHits = emptyList()
             ndsFiles = null; narc = null; tmImage = null
+            sel = null; pasteMode = false; selMode = false
             bookmarks.clear()
             tab = Tab.TILES
             changed(); savePrefs()
@@ -479,6 +597,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             ui {
                 romOffsetSaved = offset
                 lz = LzView(mb, off, d.compSize, d.type)
+                sel = null; pasteMode = false
                 offset = 0; cursor = 0
                 when (inner) {
                     is Nitro.Graphics -> { setFormat(if (inner.bpp == 8) "8gba" else "4gba"); offset = inner.dataOff }
@@ -498,7 +617,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             confirm = Confirm("Вийти без запису?", "Зміни в розпакованих даних ще не записані в ROM. Вийти і втратити їх?", "Вийти") { closeLz(true) }
             return
         }
-        lz = null; offset = romOffsetSaved; changed()
+        lz = null; offset = romOffsetSaved; sel = null; pasteMode = false; changed()
     }
 
     fun packLz() {

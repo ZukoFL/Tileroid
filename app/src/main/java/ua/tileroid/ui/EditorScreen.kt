@@ -45,7 +45,8 @@ import kotlin.math.max
 fun EditorScreen(vm: AppVm, t: EditorTarget) {
     BackHandler { vm.editor = null }
     val f = vm.fmt
-    val n = t.block * 8
+    val n = t.bw * 8
+    val m = t.bh * 8
     val px = remember(vm.rev, t, vm.fmtId) { vm.readBlock(t) }
     val pb = vm.palBase
     var showGrid by remember { mutableStateOf(true) }
@@ -54,17 +55,19 @@ fun EditorScreen(vm: AppVm, t: EditorTarget) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Редактор тайлів", fontWeight = FontWeight.Bold, color = Accent, fontSize = 17.sp)
-                Text("0x${hex(vm.tileOff(t, 0, 0))} • ${t.block}×${t.block} • ${f.title}", fontSize = 12.sp, color = Color(0xFF9AA3AD))
+                Text("0x${hex(vm.tileOff(t, 0, 0))} • ${t.bw}×${t.bh} • ${f.title}", fontSize = 12.sp, color = Color(0xFF9AA3AD))
             }
             Btn("Готово") { vm.editor = null }
         }
 
         // --- полотно ---
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            val side = minOf(maxWidth, 460.dp)
+            // полотно не вище за ~60% екрана навіть для вузьких високих блоків
+            val byW = minOf(maxWidth, 460.dp)
+            val cw = if (byW * m / n > 420.dp) 420.dp * n / m else byW
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Canvas(
-                    Modifier.size(side).background(Color(0xFF222222))
+                    Modifier.size(cw, cw * m / n).background(Color(0xFF222222))
                         .pointerInput(t, vm.fmtId, vm.tool) {
                             awaitEachGesture {
                                 val down = awaitFirstDown()
@@ -72,7 +75,7 @@ fun EditorScreen(vm: AppVm, t: EditorTarget) {
                                 fun cellAt(o: Offset) = Pair((o.x / cell).toInt(), (o.y / cell).toInt())
                                 val (sx, sy) = cellAt(down.position)
                                 down.consume()
-                                if (sx !in 0 until n || sy !in 0 until n) return@awaitEachGesture
+                                if (sx !in 0 until n || sy !in 0 until m) return@awaitEachGesture
                                 when (vm.tool) {
                                     Tool.PICK -> {
                                         val v = vm.readBlock(t)[sy * n + sx]
@@ -96,7 +99,7 @@ fun EditorScreen(vm: AppVm, t: EditorTarget) {
                                                 for (k in 1..steps) {
                                                     val ix = lx + (x - lx) * k / steps
                                                     val iy = ly + (y - ly) * k / steps
-                                                    if (ix in 0 until n && iy in 0 until n) pts.add(Triple(ix, iy, vm.color))
+                                                    if (ix in 0 until n && iy in 0 until m) pts.add(Triple(ix, iy, vm.color))
                                                 }
                                                 if (pts.isNotEmpty()) vm.setPixels(t, pts)
                                                 lx = x; ly = y
@@ -109,7 +112,7 @@ fun EditorScreen(vm: AppVm, t: EditorTarget) {
                         },
                 ) {
                     val cell = size.width / n
-                    for (y in 0 until n) for (x in 0 until n) {
+                    for (y in 0 until m) for (x in 0 until n) {
                         val v = px.getOrElse(y * n + x) { -1 }
                         val c = if (v < 0) Color(0xFF333333) else Color(vm.pal[(pb + v) and 0xFF])
                         drawRect(c, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f))
@@ -119,6 +122,9 @@ fun EditorScreen(vm: AppVm, t: EditorTarget) {
                         for (i in 1 until n) {
                             val c = if (i % 8 == 0) thick else thin
                             drawLine(c, Offset(i * cell, 0f), Offset(i * cell, size.height))
+                        }
+                        for (i in 1 until m) {
+                            val c = if (i % 8 == 0) thick else thin
                             drawLine(c, Offset(0f, i * cell), Offset(size.width, i * cell))
                         }
                     }
@@ -184,11 +190,11 @@ fun EditorScreen(vm: AppVm, t: EditorTarget) {
 }
 
 private fun shift(vm: AppVm, t: EditorTarget, dir: Int): EditorTarget {
-    var tx = t.tx + dir * t.block
+    var tx = t.tx + dir * t.bw
     var ty = t.ty
-    if (tx < 0) { ty -= t.block; tx = maxOf(0, t.cols - t.block) }
-    if (tx + t.block > t.cols) { tx = 0; ty += t.block }
+    if (tx < 0) { ty -= t.bh; tx = maxOf(0, t.cols - t.bw) }
+    if (tx + t.bw > t.cols) { tx = 0; ty += t.bh }
     var base = t.base
-    if (ty < 0) { base -= t.cols * t.block * vm.fmt.bytesPerTile; ty = 0 }
+    if (ty < 0) { base -= t.cols * t.bh * vm.fmt.bytesPerTile; ty = 0 }
     return t.copy(base = maxOf(0, base), tx = tx, ty = ty)
 }

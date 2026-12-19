@@ -3,7 +3,10 @@ package ua.tileroid.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,6 +49,8 @@ fun TilesScreen(vm: AppVm) {
                 OBtn("−") { if (vm.cols > 1) vm.cols-- }
                 Text("${vm.cols} у ряд", fontSize = 13.sp)
                 OBtn("+") { if (vm.cols < 64) vm.cols++ }
+                if (vm.selMode) Btn("✓ Виділення") { vm.selMode = false; vm.pasteMode = false }
+                else OBtn("Виділити") { vm.selMode = true }
                 OBtn("Блок ${vm.block}×${vm.block}") { vm.block = when (vm.block) { 1 -> 2; 2 -> 4; else -> 1 } }
                 OBtn(if (vm.grid) "Сітка ✓" else "Сітка") { vm.grid = !vm.grid }
                 if (f.bpp < 8) {
@@ -56,6 +61,10 @@ fun TilesScreen(vm: AppVm) {
                 }
             }
         }
+        val savePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) {
+            it?.let { u -> vm.exportPng(u, vm.selBitmap()) }
+        }
+        if (vm.selMode || vm.clip != null) SelectionBar(vm) { savePng.launch("tiles_${hex(vm.activeSel?.origin ?: vm.offset)}.png") }
         val page = vm.cols * vm.viewRows * bpt
         OffsetBar(
             vm, listOf(
@@ -81,11 +90,16 @@ fun TilesScreen(vm: AppVm) {
             val dh = with(density) { (rows * tilePx).toDp() }
             Canvas(
                 Modifier.size(dw, dh)
-                    .pointerInput(cols, tilePx, vm.fmtId) {
+                    .pointerInput(cols, rows, tilePx, vm.fmtId, vm.selMode, vm.pasteMode) {
                         detectTapGestures(
                             onTap = { p ->
-                                val tx = (p.x / tilePx).toInt(); val ty = (p.y / tilePx).toInt()
-                                if (tx < cols) vm.openEditor(tx, ty)
+                                val tx = (p.x / tilePx).toInt().coerceIn(0, cols - 1)
+                                val ty = (p.y / tilePx).toInt().coerceIn(0, rows - 1)
+                                when {
+                                    vm.pasteMode -> vm.pasteAt(tx, ty)
+                                    vm.selMode -> vm.selectRect(tx, ty, tx, ty)
+                                    else -> vm.openEditor(tx, ty)
+                                }
                             },
                             onLongPress = { p ->
                                 val tx = (p.x / tilePx).toInt(); val ty = (p.y / tilePx).toInt()
@@ -95,13 +109,29 @@ fun TilesScreen(vm: AppVm) {
                             },
                         )
                     }
-                    .pointerInput(cols, tilePx, vm.fmtId) {
-                        var acc = 0f
-                        detectVerticalDragGestures(onDragStart = { acc = 0f }) { ch, dy ->
-                            ch.consume()
-                            acc += dy
-                            while (acc <= -tilePx) { acc += tilePx; vm.move(cols * bpt) }
-                            while (acc >= tilePx) { acc -= tilePx; vm.move(-cols * bpt) }
+                    .pointerInput(cols, rows, tilePx, vm.fmtId, vm.selMode) {
+                        if (vm.selMode) {
+                            // у режимі виділення палець малює прямокутник
+                            var ax = 0; var ay = 0
+                            fun cell(o: Offset) = Pair(
+                                (o.x / tilePx).toInt().coerceIn(0, cols - 1),
+                                (o.y / tilePx).toInt().coerceIn(0, rows - 1),
+                            )
+                            detectDragGestures(
+                                onDragStart = { p -> val (x, y) = cell(p); ax = x; ay = y; vm.selectRect(x, y, x, y) },
+                            ) { ch, _ ->
+                                ch.consume()
+                                val (x, y) = cell(ch.position)
+                                vm.selectRect(ax, ay, x, y)
+                            }
+                        } else {
+                            var acc = 0f
+                            detectVerticalDragGestures(onDragStart = { acc = 0f }) { ch, dy ->
+                                ch.consume()
+                                acc += dy
+                                while (acc <= -tilePx) { acc += tilePx; vm.move(cols * bpt) }
+                                while (acc >= tilePx) { acc -= tilePx; vm.move(-cols * bpt) }
+                            }
                         }
                     },
             ) {
@@ -122,13 +152,58 @@ fun TilesScreen(vm: AppVm) {
                         size = Size(tilePx.toFloat(), tilePx.toFloat()), style = Stroke(2f),
                     )
                 }
+                // виділення
+                vm.activeSel?.let { sl ->
+                    val r = sl.origin - vm.offset
+                    if (r % bpt == 0) {
+                        val t0 = r / bpt
+                        val x0 = Math.floorMod(t0, cols); val y0 = Math.floorDiv(t0, cols)
+                        val tl = Offset(x0 * tilePx.toFloat(), y0 * tilePx.toFloat())
+                        val sz = Size(sl.w * tilePx.toFloat(), sl.h * tilePx.toFloat())
+                        drawRect(Color(0x3340C4FF), topLeft = tl, size = sz)
+                        drawRect(Color(0xFF40C4FF), topLeft = tl, size = sz, style = Stroke(3f))
+                    }
+                }
             }
         }
         val tileNo = vm.offset / bpt
+        val hint = when {
+            vm.pasteMode -> "Торкнись тайла — туди ляже лівий верхній кут вставки"
+            vm.selMode -> "Проведи пальцем, щоб виділити прямокутник • гортай кнопками або повзунком"
+            else -> "торкнись — малювати, утримуй — курсор, тягни — гортати"
+        }
         Text(
-            "0x${hex(vm.offset)} / 0x${hex(buf.size)} • тайл $tileNo • торкнись — малювати, утримуй — курсор, тягни — гортати",
+            "0x${hex(vm.offset)} / 0x${hex(buf.size)} • тайл $tileNo • $hint",
             fontSize = 11.sp, color = Color(0xFF9AA3AD), modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun SelectionBar(vm: AppVm, onPng: () -> Unit) {
+    val s = vm.activeSel
+    val c = vm.clip
+    Column(Modifier.fillMaxWidth().background(Color(0xFF16303A)).padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Text(
+            buildString {
+                append(if (s != null) "Виділено ${s.w}×${s.h} з 0x${hex(s.origin)}" else "Нічого не виділено")
+                if (c != null) append(" • у буфері ${c.w}×${c.h}")
+            },
+            fontSize = 12.sp, color = Color(0xFFB8E6F5),
+        )
+        ScrollRow {
+            OBtn("Копіювати", enabled = s != null) { vm.copySel() }
+            OBtn("Вирізати", enabled = s != null) { vm.copySel(cut = true) }
+            if (vm.pasteMode) Btn("✓ Вставити: торкнись місця") { vm.pasteMode = false }
+            else OBtn("Вставити", enabled = c != null) { vm.pasteMode = true }
+            OBtn("Редагувати", enabled = s != null) { vm.editSel() }
+            OBtn("⇋", enabled = s != null) { vm.flipSel(true) }
+            OBtn("⇅", enabled = s != null) { vm.flipSel(false) }
+            OBtn("Залити кольором ${vm.color}", enabled = s != null) { vm.clearSel() }
+            OBtn("Все на екрані") { vm.selectAllVisible() }
+            OBtn("PNG", enabled = s != null || c != null) { onPng() }
+            OBtn("Зняти") { vm.sel = null; vm.pasteMode = false }
+        }
     }
 }
