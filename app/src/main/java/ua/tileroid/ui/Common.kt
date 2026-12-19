@@ -182,10 +182,10 @@ fun <T> Dropdown(label: String, items: List<T>, selected: T, text: (T) -> String
 @Composable
 fun IconBtn(
     icon: Int, label: String, enabled: Boolean = true, active: Boolean = false,
-    rotate: Float = 0f, badge: Color? = null, onClick: () -> Unit,
+    rotate: Float = 0f, badge: Color? = null, size: androidx.compose.ui.unit.Dp = 42.dp, onClick: () -> Unit,
 ) {
     Box(
-        Modifier.size(42.dp).clip(CircleShape)
+        Modifier.size(size).clip(CircleShape)
             .background(if (active) Accent else Color.Transparent)
             .border(1.dp, if (enabled) Color(0xFF7D8790) else Color(0xFF3A4048), CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
@@ -210,10 +210,13 @@ class MenuItem(
 
 /** Кругла кнопка-значок, що відкриває меню з вибором. */
 @Composable
-fun IconMenuBtn(icon: Int, label: String, items: List<MenuItem>, enabled: Boolean = true, active: Boolean = false, rotate: Float = 0f) {
+fun IconMenuBtn(
+    icon: Int, label: String, items: List<MenuItem>, enabled: Boolean = true, active: Boolean = false,
+    rotate: Float = 0f, size: androidx.compose.ui.unit.Dp = 42.dp,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconBtn(icon, label, enabled = enabled, active = active, rotate = rotate) { open = true }
+        IconBtn(icon, label, enabled = enabled, active = active, rotate = rotate, size = size) { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             items.forEach { item ->
                 DropdownMenuItem(
@@ -246,12 +249,13 @@ fun OffsetBar(vm: AppVm, steps: List<Pair<String, Int>>, extra: @Composable RowS
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
         ) {
-            HexAddrField(vm.offset, "Адреса", Modifier.width(112.dp)) { vm.goto(it) }
-            IconBtn(ua.tileroid.R.drawable.ic_sel_left, "Назад на $stepName") { vm.move(-step) }
+            HexAddrField(vm.offset, "Адреса", Modifier.width(96.dp)) { vm.goto(it) }
+            IconBtn(ua.tileroid.R.drawable.ic_sel_left, "Назад на $stepName", size = 40.dp) { vm.move(-step) }
             Dropdown("", steps.indices.toList(), idx, { steps[it].first }) { vm.stepIdx = it }
-            IconBtn(ua.tileroid.R.drawable.ic_sel_right, "Вперед на $stepName") { vm.move(step) }
+            IconBtn(ua.tileroid.R.drawable.ic_sel_right, "Вперед на $stepName", size = 40.dp) { vm.move(step) }
             extra()
         }
         if (b.size > 1) {

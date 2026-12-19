@@ -59,7 +59,7 @@ fun TilesScreen(vm: AppVm) {
     Column(Modifier.fillMaxSize()) {
         // --- налаштування перегляду ---
         Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
-            ScrollRow {
+            ScrollRow(center = true) {
                 FormatButton(vm)
                 OBtn("${vm.cols} у ряд ▾") { colsDialog = true }
                 IconBtn(R.drawable.ic_tool_sel_px, "Виділення", active = vm.selMode) {
@@ -82,14 +82,14 @@ fun TilesScreen(vm: AppVm) {
         }
         if (vm.selMode) SelectionBar(vm) { savePng.launch("tiles_${hex(vm.activeSel?.origin ?: vm.offset)}.png") }
         val page = vm.cols * vm.viewRows * bpt
-        OffsetBar(vm, listOf("байт" to 1, "тайл" to bpt, "ряд" to vm.cols * bpt, "сторінка" to page)) {
+        OffsetBar(vm, listOf("байт" to 1, "тайл" to bpt, "ряд" to vm.cols * bpt, "екран" to page)) {
             // закладки і «до курсора» — праворуч від стрілок
             IconMenuBtn(
-                R.drawable.ic_bookmark, "Закладки",
+                R.drawable.ic_bookmark, "Закладки", size = 40.dp,
                 listOf(MenuItem("Додати закладку тут", R.drawable.ic_bookmark) { bmDialog = true }) +
                     vm.bookmarks.map { bm -> MenuItem("${bm.name} • 0x${hex(bm.off)}") { vm.goto(bm.off) } },
             )
-            IconBtn(R.drawable.ic_to_cursor, "До курсора") {
+            IconBtn(R.drawable.ic_to_cursor, "До курсора", size = 40.dp) {
                 val row = vm.cols * bpt
                 vm.goto(vm.cursor - Math.floorMod(vm.cursor - vm.offset, row))
             }
