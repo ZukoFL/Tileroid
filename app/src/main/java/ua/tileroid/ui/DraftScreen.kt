@@ -163,9 +163,6 @@ fun DraftScreen(vm: AppVm) {
                         var moved = 0f
                         val col = if (tool == DraftTool.ERASER) 0 else vm.color
                         down.consume()
-                        if (fl == null && (tool == DraftTool.PEN || tool == DraftTool.ERASER)) {
-                            d.snapshot(); drew = true; d[sx, sy] = col; vm.draftChanged()
-                        }
                         // плаваюча вставка: палець на шматку — тягнемо його, поза ним — торкання закріплює
                         val fl = vm.draftFloat
                         val floatHit = fl != null && sx in fl.x until fl.x + fl.clip.pw && sy in fl.y until fl.y + fl.clip.ph
@@ -173,6 +170,9 @@ fun DraftScreen(vm: AppVm) {
                         val mode = vm.draftSelMode
                         val rectSel = fl == null && tool == DraftTool.SELECT && (mode == SelMode.TILES || mode == SelMode.PIXELS)
                         if (rectSel) vm.draftSelect(sx, sy, sx, sy, mode == SelMode.TILES)
+                        if (fl == null && (tool == DraftTool.PEN || tool == DraftTool.ERASER)) {
+                            d.snapshot(); drew = true; d[sx, sy] = col; vm.draftChanged()
+                        }
 
                         while (true) {
                             val ev = awaitPointerEvent()
