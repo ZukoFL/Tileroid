@@ -58,6 +58,8 @@ import ua.tileroid.AppVm
 import ua.tileroid.Confirm
 import ua.tileroid.DraftTool
 import ua.tileroid.SelMode
+import ua.tileroid.PasteMode
+import androidx.compose.foundation.layout.widthIn
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -70,7 +72,7 @@ fun DraftScreen(vm: AppVm) {
     }
     val sizes = listOf(4, 8, 16, 32, 64, 128)
     var toolsOpen by remember { mutableStateOf(false) }
-    var selOpen by remember { mutableStateOf(false) }
+    var sub by remember { mutableStateOf<DraftTool?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         // --- інструменти ---
@@ -101,7 +103,9 @@ fun DraftScreen(vm: AppVm) {
                         },
                         fontSize = 12.sp, color = Color(0xFFB8E6F5),
                     )
-                    val step = if (vm.draftSelMode == SelMode.TILES && s.tileAligned) 8 else 1
+                    val fl = vm.draftFloat
+                    val step = if (fl != null) (if (fl.clip.tileAligned) 8 else 1)
+                    else if (vm.draftSelMode == SelMode.TILES && s.tileAligned) 8 else 1
                     ScrollRow {
                         Btn("Копіювати") { vm.draftCopy() }
                         OBtn("Вирізати") { vm.draftCopy(cut = true) }
@@ -112,7 +116,8 @@ fun DraftScreen(vm: AppVm) {
                         OBtn("↑") { vm.draftNudge(0, -step) }
                         OBtn("↓") { vm.draftNudge(0, step) }
                         OBtn("→") { vm.draftNudge(step, 0) }
-                        OBtn("Зняти") { vm.draftSel = null }
+                        if (fl != null) Btn("Готово") { vm.commitFloat() }
+                        OBtn("Зняти") { vm.commitFloat(); vm.draftSel = null }
                     }
                 }
             }
@@ -158,11 +163,15 @@ fun DraftScreen(vm: AppVm) {
                         var moved = 0f
                         val col = if (tool == DraftTool.ERASER) 0 else vm.color
                         down.consume()
-                        if (tool == DraftTool.PEN || tool == DraftTool.ERASER) {
+                        if (fl == null && (tool == DraftTool.PEN || tool == DraftTool.ERASER)) {
                             d.snapshot(); drew = true; d[sx, sy] = col; vm.draftChanged()
                         }
+                        // плаваюча вставка: палець на шматку — тягнемо його, поза ним — торкання закріплює
+                        val fl = vm.draftFloat
+                        val floatHit = fl != null && sx in fl.x until fl.x + fl.clip.pw && sy in fl.y until fl.y + fl.clip.ph
+                        val fx0 = fl?.x ?: 0; val fy0 = fl?.y ?: 0
                         val mode = vm.draftSelMode
-                        val rectSel = tool == DraftTool.SELECT && (mode == SelMode.TILES || mode == SelMode.PIXELS)
+                        val rectSel = fl == null && tool == DraftTool.SELECT && (mode == SelMode.TILES || mode == SelMode.PIXELS)
                         if (rectSel) vm.draftSelect(sx, sy, sx, sy, mode == SelMode.TILES)
 
                         while (true) {
@@ -191,6 +200,14 @@ fun DraftScreen(vm: AppVm) {
                             val delta = ch.position - ch.previousPosition
                             moved += delta.getDistance()
                             val (x, y) = pix(ch.position)
+                            if (fl != null) {
+                                if (floatHit) {
+                                    val sc = vm.draftScale.coerceAtLeast(0.01f)
+                                    val tot = ch.position - down.position
+                                    vm.moveFloatTo(fx0 + (tot.x / sc).roundToInt(), fy0 + (tot.y / sc).roundToInt())
+                                } else { vm.draftPanX += delta.x; vm.draftPanY += delta.y }
+                                continue
+                            }
                             when (tool) {
                                 DraftTool.PEN, DraftTool.ERASER -> if (x != lx || y != ly) {
                                     d.line(lx, ly, x, y, col); lx = x; ly = y; vm.draftChanged()
@@ -200,10 +217,12 @@ fun DraftScreen(vm: AppVm) {
                                 else -> {}
                             }
                         }
-                        if (!transform && moved < 24f) when (tool) {
+                        if (fl != null) {
+                            if (!transform && !floatHit && moved < 24f) vm.commitFloat()
+                        } else if (!transform && moved < 24f) when (tool) {
                             DraftTool.FILL -> if (d[sx, sy] >= 0) { d.snapshot(); d.fill(sx, sy, vm.color); vm.draftChanged() }
                             DraftTool.PICK -> { val v = d[sx, sy]; if (v >= 0) vm.color = v }
-                            DraftTool.PASTE -> vm.draftPaste(sx, sy)
+                            DraftTool.PASTE -> if (vm.draftPasteMode == PasteMode.MOVE) vm.draftPasteFloat(sx, sy) else vm.draftPaste(sx, sy)
                             DraftTool.SELECT -> if (!rectSel) vm.draftSelectColor(sx, sy, mode == SelMode.WAND)
                             else -> {}
                         }
@@ -238,7 +257,10 @@ fun DraftScreen(vm: AppVm) {
                 vm.draftSel?.let { s ->
                     val tl = Offset(px0 + s.x * sc, py0 + s.y * sc)
                     val sz = Size(s.w * sc, s.h * sc)
-                    if (maskImg != null) {
+                    if (vm.draftFloat != null) {
+                        // шматок, який ще можна рухати — помаранчева рамка
+                        drawRect(Color(0xFFFFB300), tl, sz, style = Stroke(4f))
+                    } else if (maskImg != null) {
                         drawImage(
                             maskImg, dstOffset = IntOffset(tl.x.roundToInt(), tl.y.roundToInt()),
                             dstSize = IntSize(sz.width.roundToInt().coerceAtLeast(1), sz.height.roundToInt().coerceAtLeast(1)),
@@ -259,39 +281,23 @@ fun DraftScreen(vm: AppVm) {
             ) {
                 if (toolsOpen) {
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // друга панелька — тип виділення
-                        if (selOpen) {
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = Color(0xF0202429)),
-                                shape = RoundedCornerShape(14.dp),
-                            ) {
-                                Column(Modifier.padding(6.dp).width(IntrinsicSize.Max)) {
-                                    SelMode.entries.forEach { m ->
-                                        val selected = vm.draftTool == DraftTool.SELECT && vm.draftSelMode == m
-                                        Row(
-                                            Modifier.fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(if (selected) Accent.copy(alpha = 0.25f) else Color.Transparent)
-                                                .clickable {
-                                                    vm.draftSelMode = m; vm.draftTool = DraftTool.SELECT
-                                                    selOpen = false; toolsOpen = false
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Icon(
-                                                painterResource(m.icon), contentDescription = m.title,
-                                                tint = if (selected) Accent else Color.White, modifier = Modifier.size(24.dp),
-                                            )
-                                            Spacer(Modifier.width(10.dp))
-                                            Column {
-                                                Text(m.title, fontSize = 15.sp, color = if (selected) Accent else Color.White)
-                                                Text(m.hint, fontSize = 11.sp, color = Color(0xFF9AA3AD), lineHeight = 13.sp)
-                                            }
-                                        }
+                        // друга панелька — підтипи «Виділення» або «Вставити»
+                        when (sub) {
+                            DraftTool.SELECT -> SubPanel(
+                                SelMode.entries.map { m ->
+                                    SubItem(m.icon, m.title, m.hint, vm.draftTool == DraftTool.SELECT && vm.draftSelMode == m) {
+                                        vm.draftSelMode = m; vm.draftTool = DraftTool.SELECT; sub = null; toolsOpen = false
                                     }
-                                }
-                            }
+                                },
+                            )
+                            DraftTool.PASTE -> SubPanel(
+                                PasteMode.entries.map { m ->
+                                    SubItem(m.icon, m.title, m.hint, vm.draftTool == DraftTool.PASTE && vm.draftPasteMode == m) {
+                                        vm.draftPasteMode = m; vm.draftTool = DraftTool.PASTE; sub = null; toolsOpen = false
+                                    }
+                                },
+                            )
+                            else -> {}
                         }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = Color(0xF0202429)),
@@ -300,26 +306,31 @@ fun DraftScreen(vm: AppVm) {
                             Column(Modifier.padding(6.dp).width(IntrinsicSize.Max)) {
                                 DraftTool.entries.forEach { t ->
                                     val enabled = t != DraftTool.PASTE || vm.clip != null
-                                    val isSel = t == DraftTool.SELECT
-                                    val selected = vm.draftTool == t || (isSel && selOpen)
+                                    val hasSub = t == DraftTool.SELECT || t == DraftTool.PASTE
+                                    val selected = vm.draftTool == t || sub == t
                                     Row(
                                         Modifier.fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(if (selected) Accent.copy(alpha = 0.25f) else Color.Transparent)
                                             .clickable(enabled = enabled) {
-                                                if (isSel) selOpen = !selOpen
-                                                else { vm.draftTool = t; toolsOpen = false; selOpen = false }
+                                                if (hasSub) sub = if (sub == t) null else t
+                                                else { vm.draftTool = t; toolsOpen = false; sub = null }
                                             }
                                             .padding(horizontal = 12.dp, vertical = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         val tint = if (!enabled) Color(0xFF6B737C) else if (selected) Accent else Color.White
-                                        Icon(
-                                            painterResource(if (isSel) vm.draftSelMode.icon else t.icon), contentDescription = t.title,
-                                            tint = tint, modifier = Modifier.size(24.dp),
-                                        )
+                                        val icon = when (t) {
+                                            DraftTool.SELECT -> vm.draftSelMode.icon
+                                            DraftTool.PASTE -> vm.draftPasteMode.icon
+                                            else -> t.icon
+                                        }
+                                        Icon(painterResource(icon), contentDescription = t.title, tint = tint, modifier = Modifier.size(24.dp))
                                         Spacer(Modifier.width(12.dp))
-                                        Text(t.title + if (isSel) "  ◂" else "", fontSize = 15.sp, color = tint)
+                                        Text(
+                                            t.title + if (hasSub) "  ◂" else "", fontSize = 15.sp, color = tint,
+                                            maxLines = 1, softWrap = false,
+                                        )
                                     }
                                 }
                             }
@@ -330,12 +341,18 @@ fun DraftScreen(vm: AppVm) {
                     Modifier.size(54.dp).clip(CircleShape)
                         .background(if (toolsOpen) Accent else Color(0xE6262B31))
                         .border(2.dp, Accent, CircleShape)
-                        .clickable { toolsOpen = !toolsOpen; selOpen = false },
+                        .clickable { toolsOpen = !toolsOpen; sub = null },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (toolsOpen) Text("✕", fontSize = 24.sp, color = Color.Black)
                     else Icon(
-                        painterResource(if (vm.draftTool == DraftTool.SELECT) vm.draftSelMode.icon else vm.draftTool.icon),
+                        painterResource(
+                            when (vm.draftTool) {
+                                DraftTool.SELECT -> vm.draftSelMode.icon
+                                DraftTool.PASTE -> vm.draftPasteMode.icon
+                                else -> vm.draftTool.icon
+                            },
+                        ),
                         contentDescription = vm.draftTool.title, tint = Color.White, modifier = Modifier.size(28.dp),
                     )
                 }
@@ -345,7 +362,8 @@ fun DraftScreen(vm: AppVm) {
         // --- кольори ---
         ColorStrip(vm)
         Text(
-            when (vm.draftTool) {
+            if (vm.draftFloat != null) "Тягни шматок пальцем • торкнись поза ним — закріпити"
+            else when (vm.draftTool) {
                 DraftTool.SELECT -> when (vm.draftSelMode) {
                     SelMode.TILES -> "Проведи пальцем, щоб виділити тайли • стрілки зсувають на тайл"
                     SelMode.PIXELS -> "Проведи пальцем, щоб виділити пікселі • стрілки зсувають на піксель"
@@ -385,6 +403,40 @@ fun ColorStrip(vm: AppVm) {
                         .border(if (vm.color == i) 3.dp else 1.dp, if (vm.color == i) Accent else Color(0x44FFFFFF))
                         .clickable { vm.color = i },
                 )
+            }
+        }
+    }
+}
+
+private class SubItem(val icon: Int, val title: String, val hint: String, val selected: Boolean, val onClick: () -> Unit)
+
+/** Друга панелька з підтипами; фіксована ширина, тож довгі підказки переносяться на новий рядок. */
+@Composable
+private fun SubPanel(items: List<SubItem>) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xF0202429)),
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Column(Modifier.padding(6.dp).width(178.dp)) {
+            items.forEach { item ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (item.selected) Accent.copy(alpha = 0.25f) else Color.Transparent)
+                        .clickable(onClick = item.onClick)
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painterResource(item.icon), contentDescription = item.title,
+                        tint = if (item.selected) Accent else Color.White, modifier = Modifier.size(24.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.title, fontSize = 15.sp, color = if (item.selected) Accent else Color.White, lineHeight = 18.sp)
+                        Text(item.hint, fontSize = 11.sp, color = Color(0xFF9AA3AD), lineHeight = 14.sp)
+                    }
+                }
             }
         }
     }

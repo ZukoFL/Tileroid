@@ -43,6 +43,15 @@ enum class DraftTool(val title: String, val icon: Int) {
     HAND("Рука", R.drawable.ic_tool_hand),
 }
 
+/** Спосіб вставки в чернетці. */
+enum class PasteMode(val title: String, val hint: String, val icon: Int) {
+    SIMPLE("Просто вставити", "торкнись місця — і готово", R.drawable.ic_tool_paste),
+    MOVE("Вставити й рухати", "тягни шматок пальцем; торкнись поза ним — готово", R.drawable.ic_tool_paste_move),
+}
+
+/** Вставлений шматок, який ще можна рухати пальцем; base — полотно до вставки. */
+class FloatPiece(var x: Int, var y: Int, val clip: TileClip, val base: IntArray)
+
 /** Тип виділення в чернетці. */
 enum class SelMode(val title: String, val hint: String, val icon: Int) {
     TILES("Тайли", "рамка по сітці тайлів", R.drawable.ic_tool_sel_tiles),
@@ -178,6 +187,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var draftTool by mutableStateOf(DraftTool.PEN)
     var draftSel by mutableStateOf<DraftSel?>(null)
     var draftSelMode by mutableStateOf(SelMode.TILES)
+    var draftPasteMode by mutableStateOf(PasteMode.SIMPLE)
+    var draftFloat by mutableStateOf<FloatPiece?>(null); private set
     var draftGrid by mutableStateOf(true)
     /** Масштаб (екранних пікселів на піксель полотна); 0 = підігнати під екран. */
     var draftScale by mutableFloatStateOf(0f)
@@ -465,8 +476,48 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     fun draftChanged() { draftRev++ }
 
-    fun draftUndo() { if (draft.undo()) { clampDraftSel(); draftChanged() } else toast("Нічого скасовувати") }
-    fun draftRedo() { if (draft.redo()) { clampDraftSel(); draftChanged() } else toast("Нічого повторювати") }
+    // ---------- плаваюча вставка ----------
+
+    fun draftPasteFloat(px: Int, py: Int) {
+        val c = clip ?: run { toast("Буфер порожній: скопіюй тайли з ROM або з чернетки"); return }
+        commitFloat()
+        draft.snapshot()
+        val f = FloatPiece(0, 0, c, draft.px.copyOf())
+        f.x = clampFloatX(f, if (c.tileAligned) Math.floorDiv(px, 8) * 8 else px)
+        f.y = clampFloatY(f, if (c.tileAligned) Math.floorDiv(py, 8) * 8 else py)
+        draftFloat = f
+        applyFloat(f)
+    }
+
+    private fun clampFloatX(f: FloatPiece, x: Int) = x.coerceIn(0, maxOf(0, draft.pw - f.clip.pw))
+    private fun clampFloatY(f: FloatPiece, y: Int) = y.coerceIn(0, maxOf(0, draft.ph - f.clip.ph))
+
+    private fun applyFloat(f: FloatPiece) {
+        if (f.base.size != draft.px.size) { draftFloat = null; return }
+        System.arraycopy(f.base, 0, draft.px, 0, f.base.size)
+        val c = f.clip
+        draft.putRegion(f.x, f.y, c.pw, c.ph, c.px, c.mask)
+        val cw = minOf(c.pw, draft.pw - f.x); val ch = minOf(c.ph, draft.ph - f.y)
+        draftSel = DraftSel(f.x, f.y, cw, ch, c.mask?.let { m -> BooleanArray(cw * ch) { m[(it / cw) * c.pw + it % cw] } })
+        draftChanged()
+    }
+
+    /** Ставить плаваючий шматок у нову позицію (у пікселях полотна). */
+    fun moveFloatTo(x: Int, y: Int) {
+        val f = draftFloat ?: return
+        var nx = x; var ny = y
+        if (f.clip.tileAligned) { nx = Math.floorDiv(nx + 4, 8) * 8; ny = Math.floorDiv(ny + 4, 8) * 8 }
+        nx = clampFloatX(f, nx); ny = clampFloatY(f, ny)
+        if (nx == f.x && ny == f.y) return
+        f.x = nx; f.y = ny
+        applyFloat(f)
+    }
+
+    /** Закріплює плаваючий шматок на полотні. */
+    fun commitFloat() { draftFloat = null }
+
+    fun draftUndo() { commitFloat(); if (draft.undo()) { clampDraftSel(); draftChanged() } else toast("Нічого скасовувати") }
+    fun draftRedo() { commitFloat(); if (draft.redo()) { clampDraftSel(); draftChanged() } else toast("Нічого повторювати") }
 
     private fun clampDraftSel() {
         val s = draftSel ?: return
@@ -475,6 +526,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     /** Виділення між двома точками (у пікселях); snap — вирівняти по тайлах. */
     fun draftSelect(ax: Int, ay: Int, bx: Int, by: Int, snap: Boolean) {
+        commitFloat()
         var x0 = minOf(ax, bx); var x1 = maxOf(ax, bx); var y0 = minOf(ay, by); var y1 = maxOf(ay, by)
         if (snap) {
             x0 = Math.floorDiv(x0, 8) * 8; y0 = Math.floorDiv(y0, 8) * 8
@@ -486,12 +538,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun draftSelectColor(px: Int, py: Int, contiguous: Boolean) {
+        commitFloat()
         val r = draft.colorMask(px, py, contiguous) ?: return
         val (b, m) = r
         draftSel = DraftSel(b[0], b[1], b[2], b[3], m)
     }
 
     fun draftCopy(cut: Boolean = false) {
+        commitFloat()
         val s = draftSel ?: run { toast("Спершу виділи"); return }
         clip = TileClip(s.w, s.h, draft.region(s.x, s.y, s.w, s.h), "Чернетка", s.tileAligned, s.mask?.copyOf())
         if (cut) { draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask); draftChanged() }
@@ -500,6 +554,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     /** Вставка: шматки, вирізані по тайлах, стають по сітці тайлів; інші — точно в піксель. */
     fun draftPaste(px: Int, py: Int) {
+        commitFloat()
         val c = clip ?: run { toast("Буфер порожній: скопіюй тайли з ROM або з чернетки"); return }
         val x = if (c.tileAligned) Math.floorDiv(px, 8) * 8 else px
         val y = if (c.tileAligned) Math.floorDiv(py, 8) * 8 else py
@@ -512,11 +567,13 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun draftFillSel() {
+        commitFloat()
         val s = draftSel ?: return
         draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, color, s.mask); draftChanged()
     }
 
     fun draftFlip(horizontal: Boolean) {
+        commitFloat()
         val s = draftSel ?: return
         val data = draft.region(s.x, s.y, s.w, s.h)
         fun src(i: Int): Int { val x = i % s.w; val y = i / s.w; return if (horizontal) y * s.w + (s.w - 1 - x) else (s.h - 1 - y) * s.w + x }
@@ -536,6 +593,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     /** Пересуває виділений шматок; на місці, звідки він поїхав, лишається колір 0. */
     fun draftNudge(dx: Int, dy: Int) {
+        draftFloat?.let { f -> moveFloatTo(f.x + dx, f.y + dy); return }
         val s = draftSel ?: return
         val nx = (s.x + dx).coerceIn(0, draft.pw - s.w); val ny = (s.y + dy).coerceIn(0, draft.ph - s.h)
         if (nx == s.x && ny == s.y) return
@@ -554,10 +612,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     fun draftResize(w: Int, h: Int) {
+        commitFloat()
         draft.snapshot(); draft.resize(w, h); draftSel = null; draftScale = 0f; draftChanged()
     }
 
-    fun draftClear() { draft.snapshot(); draft.clear(); draftSel = null; draftChanged() }
+    fun draftClear() { commitFloat(); draft.snapshot(); draft.clear(); draftSel = null; draftChanged() }
 
     fun draftBitmap(): Bitmap {
         val pb = palBase; val p = pal
@@ -578,7 +637,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             for (y in 0 until minOf(bmp.height, th * 8)) for (x in 0 until minOf(bmp.width, pw))
                 data[y * pw + x] = TileRender.nearest(src[y * bmp.width + x], p, base, n)
             ui {
-                draft.snapshot(); draft.setPixels(tw, th, data)
+                commitFloat(); draft.snapshot(); draft.setPixels(tw, th, data)
                 draftSel = null; draftScale = 0f; draftChanged()
                 toast("Картинку ${bmp.width}×${bmp.height} завантажено в чернетку (${tw}×${th} тайлів)")
             }
