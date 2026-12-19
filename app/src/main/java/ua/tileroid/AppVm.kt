@@ -28,7 +28,7 @@ import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 
 enum class Tab(val title: String, val icon: String) {
-    TILES("Тайли", "▦"), PAL("Палітра", "◐"), HEX("Hex", "#"), TEXT("Текст", "Aa"), TOOLS("Інстр.", "⚙")
+    TILES("Тайли", "▦"), PAL("Палітра", "◐"), TOOLS("Інстр.", "⚙")
 }
 
 enum class Tool(val title: String) { PEN("Олівець"), FILL("Заливка"), PICK("Піпетка") }
@@ -55,7 +55,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("tileroid", Context.MODE_PRIVATE)
     private val romFile get() = File(ctx.filesDir, "rom.bin")
     private val overlayFile get() = File(ctx.filesDir, "overlay.bin")
-    private val tableFile get() = File(ctx.filesDir, "table.tbl")
 
     // ---------- ROM і поточні дані ----------
     var rom by mutableStateOf<Rom?>(null); private set
@@ -82,7 +81,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var viewRows by mutableIntStateOf(16)
     var block by mutableIntStateOf(1)
     var grid by mutableStateOf(false)
-    var hexCols by mutableIntStateOf(8)
 
     // ---------- палітра і малювання ----------
     var pal by mutableStateOf(Pal.gray(4)); private set
@@ -92,9 +90,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var tool by mutableStateOf(Tool.PEN)
     var editor by mutableStateOf<EditorTarget?>(null)
     val palBase: Int get() = TileRender.palBase(fmt, palRow)
-
-    // ---------- текст ----------
-    var table by mutableStateOf<Table?>(null); private set
 
     // ---------- різне ----------
     var message by mutableStateOf<String?>(null)
@@ -106,10 +101,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     val bookmarks = mutableStateListOf<Bookmark>()
 
     // результати пошуків (живуть, поки відкрита програма)
-    var textHits by mutableStateOf<List<Int>>(emptyList())
-    var relHits by mutableStateOf<List<RelHit>>(emptyList())
-    var relWord by mutableStateOf("")
-    var relWide by mutableStateOf(false)
     var ptrHits by mutableStateOf<List<Int>>(emptyList())
     var compHits by mutableStateOf<List<CompHit>>(emptyList())
     var ndsFiles by mutableStateOf<List<RomFile>?>(null)
@@ -423,56 +414,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (write(off, Pal.encode(cols, type))) toast("Записано $count кольорів у 0x${hex(off)}")
     }
 
-    // ================= Таблиці й текст =================
-
-    fun setTableText(text: String) {
-        table = if (text.isBlank()) null else Table(text)
-        try { if (text.isBlank()) tableFile.delete() else tableFile.writeText(text) } catch (_: Exception) {}
-        table?.let { toast("Таблиця: ${it.size} символів") }
-    }
-
-    fun decode(d: ByteArray): String = table?.decode(d) ?: Table.decodeAscii(d)
-    fun encode(s: String, missing: MutableList<Char>? = null): ByteArray =
-        table?.encode(s, missing) ?: Table.encodeAscii(s, missing)
-
-    fun searchText(q: String) {
-        val b = buf ?: return
-        val miss = ArrayList<Char>()
-        val pat = encode(q, miss)
-        if (miss.isNotEmpty()) { toast("Немає в таблиці: ${miss.distinct().joinToString("")}"); return }
-        if (pat.isEmpty()) return
-        task("Шукаю текст…") {
-            val r = Search.find(b, pat, 0, 500, stop = stopped)
-            ui { textHits = r; toast(if (r.isEmpty()) "Не знайдено" else "Знайдено: ${r.size}") }
-        }
-    }
-
-    fun searchHex(pat: ByteArray, from: Int) {
-        val b = buf ?: return
-        task("Шукаю…") {
-            val r = Search.find(b, pat, from, 1, stop = stopped).firstOrNull()
-                ?: Search.find(b, pat, 0, 1, stop = stopped).firstOrNull()?.takeIf { it < from }
-            ui {
-                if (r == null) toast("Не знайдено")
-                else { cursor = r; goto(r - r % hexCols); if (r < from) toast("Пошук почався з початку файлу") }
-            }
-        }
-    }
-
-    fun relativeSearch(word: String, wide: Boolean) {
-        val b = buf ?: return
-        if (word.length < 3) { toast("Введи хоча б 3 літери"); return }
-        if (word.toSet().size < 2) { toast("Потрібні різні літери"); return }
-        task("Відносний пошук…") {
-            val r = Search.relative(b, word, wide, 300, stopped)
-            ui { relHits = r; relWord = word; relWide = wide; toast(if (r.isEmpty()) "Не знайдено. Спробуй інше слово або 16 біт" else "Знайдено: ${r.size}") }
-        }
-    }
-
-    fun tableFromRelative(h: RelHit) {
-        setTableText(Table.fromRelative(relWord, h.delta, relWide))
-    }
-
     // ================= Файли =================
 
     private fun queryName(uri: Uri): String {
@@ -512,7 +453,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             romHistory.clear()
             fmtId = inf.formatId; pal = Pal.gray(fmt.bpp); palIsDefault = true
             palRow = 0; color = 1; offset = 0; cursor = 0; ptrMode = inf.ptrMode
-            textHits = emptyList(); relHits = emptyList(); ptrHits = emptyList(); compHits = emptyList()
+            ptrHits = emptyList(); compHits = emptyList()
             ndsFiles = null; narc = null; tmImage = null
             sel = null; pasteMode = false; selMode = false
             bookmarks.clear()
@@ -550,16 +491,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     fun openPaletteFile(uri: Uri) = task("Читаю палітру…") {
         val c = Pal.parseFile(readUri(uri, 1 shl 20)) ?: throw IllegalStateException("Невідомий формат палітри")
         ui { loadPalette(c, if (c.size <= fmt.colors) palBase else 0); toast("Палітра: ${c.size} кольорів") }
-    }
-
-    fun openTableFile(uri: Uri) = task("Читаю таблицю…") {
-        val d = readUri(uri, 4 shl 20)
-        val text = if (d.size >= 2 && d[0] == 0xFF.toByte() && d[1] == 0xFE.toByte()) String(d, Charsets.UTF_16LE)
-        else {
-            val u = String(d, Charsets.UTF_8)
-            if (u.contains('\uFFFD')) String(d, charset("Shift_JIS")) else u
-        }
-        ui { setTableText(text) }
     }
 
     fun applyPatch(uri: Uri) {
@@ -784,7 +715,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             .putString("uri", romUri?.toString())
             .putString("fmt", fmtId)
             .putInt("cols", cols).putInt("block", block).putBoolean("grid", grid)
-            .putInt("hexCols", hexCols)
             .putInt("offset", if (lz != null) romOffsetSaved else offset)
             .putInt("cursor", cursor).putInt("palRow", palRow).putInt("color", color)
             .putString("pal", pal.joinToString(",") { Integer.toHexString(it) })
@@ -808,8 +738,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private fun restore() {
         try {
             cols = prefs.getInt("cols", 16); block = prefs.getInt("block", 1); grid = prefs.getBoolean("grid", false)
-            hexCols = prefs.getInt("hexCols", 8)
-            if (tableFile.exists()) table = Table(tableFile.readText())
             if (!romFile.exists()) return
             val r = mapRom()
             if (overlayFile.exists()) DataInputStream(overlayFile.inputStream().buffered()).use { r.loadOverlay(it) }

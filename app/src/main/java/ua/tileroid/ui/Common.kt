@@ -1,5 +1,6 @@
 package ua.tileroid.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -162,6 +163,12 @@ fun <T> Dropdown(label: String, items: List<T>, selected: T, text: (T) -> String
             }
         }
     }
+}
+
+@Composable
+fun <T> Hits(items: List<T>, row: @Composable (T) -> Unit) {
+    if (items.isEmpty()) return
+    Column(Modifier.fillMaxWidth().background(Color(0xFF0B0D10)).padding(4.dp)) { items.forEach { row(it) } }
 }
 
 /**

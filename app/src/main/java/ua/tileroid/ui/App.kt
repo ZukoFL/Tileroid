@@ -139,8 +139,6 @@ fun App(vm: AppVm) {
             else when (vm.tab) {
                 Tab.TILES -> TilesScreen(vm)
                 Tab.PAL -> PaletteScreen(vm)
-                Tab.HEX -> HexScreen(vm)
-                Tab.TEXT -> TextScreen(vm)
                 Tab.TOOLS -> ToolsScreen(vm)
             }
         }
@@ -161,10 +159,8 @@ private fun Welcome(onOpen: () -> Unit) {
         Spacer(Modifier.height(24.dp))
         Hint(
             "Підтримуються ROM будь-яких систем: NES, SNES, GB/GBC, GBA, NDS, Sega та інші.\n\n" +
-                "• Тайли — перегляд графіки в 12 форматах, торкнись тайла, щоб малювати\n" +
+                "• Тайли — перегляд графіки в 12 форматах, малювання, виділення, копіювання і вставка\n" +
                 "• Палітра — кольори з ROM або файлу, редагування\n" +
-                "• Hex — редагування байтів і пошук\n" +
-                "• Текст — таблиці .tbl, пошук і відносний пошук, запис тексту\n" +
                 "• Інструменти — LZ77, файли NDS, вказівники, тайлмапи, PNG, патчі IPS/BPS\n\n" +
                 "Оригінальний файл не змінюється, доки ти не натиснеш «Зберегти».",
         )

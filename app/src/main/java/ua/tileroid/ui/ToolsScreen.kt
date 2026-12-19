@@ -101,7 +101,7 @@ fun ToolsScreen(vm: AppVm) {
             Text("Шукатиму значення: 0x${hex(vm.ptrMode.value(target), vm.ptrMode.bytes * 2)}", fontSize = 12.sp, style = Mono)
             Btn("Шукати") { vm.findPointers(target) }
             Hits(vm.ptrHits.take(100)) { o ->
-                Text("Вказівник у 0x${hex(o)}", style = Mono, modifier = Modifier.clickable { vm.cursor = o; vm.goto(o - o % vm.hexCols); vm.tab = Tab.HEX }.padding(4.dp))
+                Text("Вказівник у 0x${hex(o)}", style = Mono, modifier = Modifier.clickable { vm.cursor = o; vm.goto(o); vm.toast("Курсор на вказівнику 0x${hex(o)}") }.padding(4.dp))
             }
         }
 
@@ -192,7 +192,7 @@ private fun CompressionSection(vm: AppVm) {
     var types by remember { mutableStateOf(setOf(CompType.LZ10, CompType.LZ11)) }
     Section("Стиснення LZ77 / RLE") {
         Hint(
-            "Багато графіки в GBA і NDS стиснуто. Розпакуй блок — і він відкриється у вкладках «Тайли» та «Hex». " +
+            "Багато графіки в GBA і NDS стиснуто. Розпакуй блок — і він відкриється у вкладці «Тайли». " +
                 "Після редагування натисни «Запакувати й записати» вгорі екрана.",
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
