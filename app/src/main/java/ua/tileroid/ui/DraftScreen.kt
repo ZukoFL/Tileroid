@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -88,13 +91,21 @@ fun DraftScreen(vm: AppVm) {
                     Modifier.fillMaxWidth().background(Color(0xFF16303A)).padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("${s.w}×${s.h} ", fontSize = 12.sp, color = Color(0xFFB8E6F5))
+                    Text(
+                        if (s.tileAligned) "${s.w / 8}×${s.h / 8} т. " else "${s.w}×${s.h} пк ",
+                        fontSize = 12.sp, color = Color(0xFFB8E6F5),
+                    )
+                    val step = if (vm.draftTool == DraftTool.SELECT) 8 else 1
                     ScrollRow {
                         Btn("Копіювати") { vm.draftCopy() }
                         OBtn("Вирізати") { vm.draftCopy(cut = true) }
                         OBtn("Залити кольором ${vm.color}") { vm.draftFillSel() }
                         OBtn("⇋") { vm.draftFlip(true) }
                         OBtn("⇅") { vm.draftFlip(false) }
+                        OBtn("←") { vm.draftNudge(-step, 0) }
+                        OBtn("↑") { vm.draftNudge(0, -step) }
+                        OBtn("↓") { vm.draftNudge(0, step) }
+                        OBtn("→") { vm.draftNudge(step, 0) }
                         OBtn("Зняти") { vm.draftSel = null }
                     }
                 }
@@ -136,7 +147,7 @@ fun DraftScreen(vm: AppVm) {
                         if (tool == DraftTool.PEN || tool == DraftTool.ERASER) {
                             d.snapshot(); drew = true; d[sx, sy] = col; vm.draftChanged()
                         }
-                        if (tool == DraftTool.SELECT) vm.draftSelect(Math.floorDiv(sx, 8), Math.floorDiv(sy, 8), Math.floorDiv(sx, 8), Math.floorDiv(sy, 8))
+                        if (tool == DraftTool.SELECT || tool == DraftTool.SELECT_PX) vm.draftSelect(sx, sy, sx, sy, tool == DraftTool.SELECT)
 
                         while (true) {
                             val ev = awaitPointerEvent()
@@ -168,9 +179,7 @@ fun DraftScreen(vm: AppVm) {
                                 DraftTool.PEN, DraftTool.ERASER -> if (x != lx || y != ly) {
                                     d.line(lx, ly, x, y, col); lx = x; ly = y; vm.draftChanged()
                                 }
-                                DraftTool.SELECT -> vm.draftSelect(
-                                    Math.floorDiv(sx, 8), Math.floorDiv(sy, 8), Math.floorDiv(x, 8), Math.floorDiv(y, 8),
-                                )
+                                DraftTool.SELECT, DraftTool.SELECT_PX -> vm.draftSelect(sx, sy, x, y, tool == DraftTool.SELECT)
                                 DraftTool.HAND -> { vm.draftPanX += delta.x; vm.draftPanY += delta.y }
                                 else -> {}
                             }
@@ -178,7 +187,7 @@ fun DraftScreen(vm: AppVm) {
                         if (!transform && moved < 24f) when (tool) {
                             DraftTool.FILL -> if (d[sx, sy] >= 0) { d.snapshot(); d.fill(sx, sy, vm.color); vm.draftChanged() }
                             DraftTool.PICK -> { val v = d[sx, sy]; if (v >= 0) vm.color = v }
-                            DraftTool.PASTE -> vm.draftPaste(Math.floorDiv(sx, 8), Math.floorDiv(sy, 8))
+                            DraftTool.PASTE -> vm.draftPaste(sx, sy)
                             else -> {}
                         }
                     }
@@ -210,8 +219,8 @@ fun DraftScreen(vm: AppVm) {
                     }
                 }
                 vm.draftSel?.let { s ->
-                    val tl = Offset(px0 + s.x * 8 * sc, py0 + s.y * 8 * sc)
-                    val sz = Size(s.w * 8 * sc, s.h * 8 * sc)
+                    val tl = Offset(px0 + s.x * sc, py0 + s.y * sc)
+                    val sz = Size(s.w * sc, s.h * sc)
                     drawRect(Color(0x3340C4FF), tl, sz)
                     drawRect(Color(0xFF40C4FF), tl, sz, style = Stroke(3f))
                 }
@@ -239,7 +248,12 @@ fun DraftScreen(vm: AppVm) {
                                         .padding(horizontal = 12.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(t.icon, fontSize = 20.sp, modifier = Modifier.width(30.dp))
+                                    Icon(
+                                        painterResource(t.icon), contentDescription = t.title,
+                                        tint = if (!enabled) Color(0xFF6B737C) else if (selected) Accent else Color.White,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
                                     Text(
                                         t.title, fontSize = 15.sp,
                                         color = if (!enabled) Color(0xFF6B737C) else if (selected) Accent else Color.White,
@@ -256,7 +270,8 @@ fun DraftScreen(vm: AppVm) {
                         .clickable { toolsOpen = !toolsOpen },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(if (toolsOpen) "✕" else vm.draftTool.icon, fontSize = 24.sp, color = if (toolsOpen) Color.Black else Color.White)
+                    if (toolsOpen) Text("✕", fontSize = 24.sp, color = Color.Black)
+                    else Icon(painterResource(vm.draftTool.icon), contentDescription = vm.draftTool.title, tint = Color.White, modifier = Modifier.size(28.dp))
                 }
             }
         }
@@ -265,7 +280,8 @@ fun DraftScreen(vm: AppVm) {
         ColorStrip(vm)
         Text(
             when (vm.draftTool) {
-                DraftTool.SELECT -> "Проведи пальцем, щоб виділити тайли • два пальці — масштаб і зсув"
+                DraftTool.SELECT -> "Проведи пальцем, щоб виділити тайли • стрілки зсувають на тайл"
+                DraftTool.SELECT_PX -> "Проведи пальцем, щоб виділити пікселі • стрілки зсувають на піксель"
                 DraftTool.PASTE -> "Торкнись тайла — туди ляже вставка з буфера"
                 DraftTool.HAND -> "Тягни полотно одним пальцем • два пальці — масштаб"
                 else -> "Один палець — інструмент • два пальці — масштаб і зсув"

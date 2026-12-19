@@ -88,6 +88,23 @@ class Draft(w: Int = 32, h: Int = 32) {
         }
     }
 
+    /** Прямокутник пікселів (x, y, w, h — у пікселях). Поза полотном — 0. */
+    fun region(x: Int, y: Int, w: Int, h: Int): IntArray = IntArray(w * h) { this[x + it % w, y + it / w].coerceAtLeast(0) }
+
+    fun putRegion(x: Int, y: Int, w: Int, h: Int, data: IntArray) {
+        for (j in 0 until h) for (i in 0 until w) this[x + i, y + j] = data[j * w + i]
+    }
+
+    fun fillRegion(x: Int, y: Int, w: Int, h: Int, v: Int) {
+        for (j in 0 until h) for (i in 0 until w) this[x + i, y + j] = v
+    }
+
+    fun flipRegion(x: Int, y: Int, w: Int, h: Int, horizontal: Boolean) {
+        val c = region(x, y, w, h)
+        for (j in 0 until h) for (i in 0 until w)
+            this[x + i, y + j] = if (horizontal) c[j * w + (w - 1 - i)] else c[(h - 1 - j) * w + i]
+    }
+
     /** Змінює розмір, зберігаючи малюнок у лівому верхньому куті. */
     fun resize(nw: Int, nh: Int) {
         val n = IntArray(nw * 8 * nh * 8)

@@ -33,13 +33,21 @@ enum class Tab(val title: String, val icon: String) {
 
 enum class Tool(val title: String) { PEN("Олівець"), FILL("Заливка"), PICK("Піпетка") }
 
-enum class DraftTool(val title: String, val icon: String) {
-    PEN("Олівець", "✏️"), ERASER("Гумка", "🧽"), FILL("Заливка", "🪣"), PICK("Піпетка", "💧"),
-    SELECT("Виділити", "⬚"), PASTE("Вставити", "📋"), HAND("Рука", "✋")
+enum class DraftTool(val title: String, val icon: Int) {
+    PEN("Олівець", R.drawable.ic_tool_pen),
+    ERASER("Гумка", R.drawable.ic_tool_eraser),
+    FILL("Заливка", R.drawable.ic_tool_fill),
+    PICK("Піпетка", R.drawable.ic_tool_pick),
+    SELECT("Виділити тайли", R.drawable.ic_tool_sel_tiles),
+    SELECT_PX("Виділити пікселі", R.drawable.ic_tool_sel_px),
+    PASTE("Вставити", R.drawable.ic_tool_paste),
+    HAND("Рука", R.drawable.ic_tool_hand),
 }
 
-/** Виділення в чернетці, у тайлах. */
-data class DraftSel(val x: Int, val y: Int, val w: Int, val h: Int)
+/** Виділення в чернетці, у пікселях. */
+data class DraftSel(val x: Int, val y: Int, val w: Int, val h: Int) {
+    val tileAligned get() = x % 8 == 0 && y % 8 == 0 && w % 8 == 0 && h % 8 == 0
+}
 
 /** Блок тайлів для редактора: bw×bh тайлів, лівий верхній — (tx, ty) у сітці з cols стовпців від base. */
 data class EditorTarget(val base: Int, val tx: Int, val ty: Int, val cols: Int, val bw: Int, val bh: Int)
@@ -47,8 +55,36 @@ data class EditorTarget(val base: Int, val tx: Int, val ty: Int, val cols: Int, 
 /** Виділений прямокутник тайлів: origin — адреса лівого верхнього тайла. */
 data class TileSel(val origin: Int, val w: Int, val h: Int, val cols: Int)
 
-/** Скопійовані тайли: зберігаються як номери кольорів, тож вставляються навіть в інший формат чи ROM. */
-class TileClip(val w: Int, val h: Int, val tiles: List<IntArray>, val fmtTitle: String)
+/**
+ * Буфер обміну: шматок картинки pw×ph пікселів (номери кольорів), тож вставляється
+ * навіть в інший формат чи ROM. tileAligned — шматок вирізано рівно по тайлах.
+ */
+class TileClip(val pw: Int, val ph: Int, val px: IntArray, val source: String, val tileAligned: Boolean = true) {
+    val w: Int get() = (pw + 7) / 8
+    val h: Int get() = (ph + 7) / 8
+
+    /** Розбиття на тайли 8×8 (неповні краї доповнюються кольором 0). */
+    val tiles: List<IntArray> by lazy {
+        (0 until h).flatMap { j ->
+            (0 until w).map { i ->
+                IntArray(64) { k ->
+                    val x = i * 8 + k % 8; val y = j * 8 + k / 8
+                    if (x < pw && y < ph) px[y * pw + x] else 0
+                }
+            }
+        }
+    }
+
+    companion object {
+        fun fromTiles(w: Int, h: Int, tiles: List<IntArray>, source: String): TileClip {
+            val pw = w * 8
+            val px = IntArray(pw * h * 8)
+            for (j in 0 until h) for (i in 0 until w) for (k in 0 until 64)
+                px[(j * 8 + k / 8) * pw + i * 8 + k % 8] = tiles[j * w + i][k]
+            return TileClip(pw, h * 8, px, source, true)
+        }
+    }
+}
 
 class LzView(val buf: MemBuf, val off: Int, val compSize: Int, val type: CompType) {
     val history = History()
@@ -346,7 +382,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     fun copySel(cut: Boolean = false) {
         val s = activeSel ?: run { toast("Спершу виділи тайли"); return }
-        clip = TileClip(s.w, s.h, readSel(s), fmt.title)
+        clip = TileClip.fromTiles(s.w, s.h, readSel(s), fmt.title)
         if (cut) writeTiles(s, List(s.w * s.h) { IntArray(64) })
         toast((if (cut) "Вирізано" else "Скопійовано") + " ${s.w}×${s.h} тайлів. Натисни «Вставити» і торкнись місця")
     }
@@ -411,40 +447,72 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     private fun clampDraftSel() {
         val s = draftSel ?: return
-        if (s.x + s.w > draft.w || s.y + s.h > draft.h) draftSel = null
+        if (s.x + s.w > draft.pw || s.y + s.h > draft.ph) draftSel = null
     }
 
-    fun draftSelect(ax: Int, ay: Int, bx: Int, by: Int) {
-        val x0 = minOf(ax, bx).coerceIn(0, draft.w - 1); val x1 = maxOf(ax, bx).coerceIn(0, draft.w - 1)
-        val y0 = minOf(ay, by).coerceIn(0, draft.h - 1); val y1 = maxOf(ay, by).coerceIn(0, draft.h - 1)
+    /** Виділення між двома точками (у пікселях); snap — вирівняти по тайлах. */
+    fun draftSelect(ax: Int, ay: Int, bx: Int, by: Int, snap: Boolean) {
+        var x0 = minOf(ax, bx); var x1 = maxOf(ax, bx); var y0 = minOf(ay, by); var y1 = maxOf(ay, by)
+        if (snap) {
+            x0 = Math.floorDiv(x0, 8) * 8; y0 = Math.floorDiv(y0, 8) * 8
+            x1 = Math.floorDiv(x1, 8) * 8 + 7; y1 = Math.floorDiv(y1, 8) * 8 + 7
+        }
+        x0 = x0.coerceIn(0, draft.pw - 1); x1 = x1.coerceIn(0, draft.pw - 1)
+        y0 = y0.coerceIn(0, draft.ph - 1); y1 = y1.coerceIn(0, draft.ph - 1)
         draftSel = DraftSel(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
     }
 
     fun draftCopy(cut: Boolean = false) {
-        val s = draftSel ?: run { toast("Спершу виділи тайли"); return }
-        clip = TileClip(s.w, s.h, draft.tiles(s.x, s.y, s.w, s.h), "Чернетка")
-        if (cut) { draft.snapshot(); draft.fillRect(s.x, s.y, s.w, s.h, 0); draftChanged() }
-        toast((if (cut) "Вирізано" else "Скопійовано") + " ${s.w}×${s.h}. На вкладці «Тайли» натисни «Вставити» і торкнись місця в ROM")
+        val s = draftSel ?: run { toast("Спершу виділи"); return }
+        clip = TileClip(s.w, s.h, draft.region(s.x, s.y, s.w, s.h), "Чернетка", s.tileAligned)
+        if (cut) { draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, 0); draftChanged() }
+        toast((if (cut) "Вирізано" else "Скопійовано") + " ${s.w}×${s.h} пікс. Вставити можна тут або на вкладці «Тайли»")
     }
 
-    fun draftPaste(tx: Int, ty: Int) {
+    /** Вставка: шматки, вирізані по тайлах, стають по сітці тайлів; інші — точно в піксель. */
+    fun draftPaste(px: Int, py: Int) {
         val c = clip ?: run { toast("Буфер порожній: скопіюй тайли з ROM або з чернетки"); return }
-        if (tx !in 0 until draft.w || ty !in 0 until draft.h) return
-        val w = minOf(c.w, draft.w - tx); val h = minOf(c.h, draft.h - ty)
+        val x = if (c.tileAligned) Math.floorDiv(px, 8) * 8 else px
+        val y = if (c.tileAligned) Math.floorDiv(py, 8) * 8 else py
+        if (x !in 0 until draft.pw || y !in 0 until draft.ph) return
         draft.snapshot()
-        draft.putTiles(tx, ty, w, h, (0 until h).flatMap { j -> (0 until w).map { i -> c.tiles[j * c.w + i] } })
-        draftSel = DraftSel(tx, ty, w, h)
+        draft.putRegion(x, y, c.pw, c.ph, c.px)
+        draftSel = DraftSel(x, y, minOf(c.pw, draft.pw - x), minOf(c.ph, draft.ph - y))
         draftChanged()
     }
 
     fun draftFillSel() {
         val s = draftSel ?: return
-        draft.snapshot(); draft.fillRect(s.x, s.y, s.w, s.h, color); draftChanged()
+        draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, color); draftChanged()
     }
 
     fun draftFlip(horizontal: Boolean) {
         val s = draftSel ?: return
-        draft.snapshot(); draft.flip(s.x, s.y, s.w, s.h, horizontal); draftChanged()
+        draft.snapshot(); draft.flipRegion(s.x, s.y, s.w, s.h, horizontal); draftChanged()
+    }
+
+    // «Плаваюче» виділення: поки його рухаєш стрілками, те, що під ним, не псується
+    private var floatBase: IntArray? = null
+    private var floatData: IntArray? = null
+    private var floatRev = -1
+
+    /** Пересуває виділений шматок; на місці, звідки він поїхав, лишається колір 0. */
+    fun draftNudge(dx: Int, dy: Int) {
+        val s = draftSel ?: return
+        val nx = (s.x + dx).coerceIn(0, draft.pw - s.w); val ny = (s.y + dy).coerceIn(0, draft.ph - s.h)
+        if (nx == s.x && ny == s.y) return
+        if (floatBase == null || floatRev != draftRev || floatBase!!.size != draft.px.size) {
+            floatData = draft.region(s.x, s.y, s.w, s.h)
+            draft.snapshot()
+            draft.fillRegion(s.x, s.y, s.w, s.h, 0)
+            floatBase = draft.px.copyOf()
+        }
+        val base = floatBase!!
+        System.arraycopy(base, 0, draft.px, 0, base.size)
+        draft.putRegion(nx, ny, s.w, s.h, floatData!!)
+        draftSel = s.copy(x = nx, y = ny)
+        draftChanged()
+        floatRev = draftRev
     }
 
     fun draftResize(w: Int, h: Int) {
