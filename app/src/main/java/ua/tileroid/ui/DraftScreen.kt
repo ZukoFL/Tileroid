@@ -66,6 +66,10 @@ import kotlin.math.roundToInt
 @Composable
 fun DraftScreen(vm: AppVm) {
     val d = vm.draft
+    // draftRev змінюється після кожної зміни полотна — читаємо його тут, щоб цифри розміру завжди оновлювались
+    val rev = vm.draftRev
+    val dw = remember(rev) { d.w }
+    val dh = remember(rev) { d.h }
     val pngIn = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::draftImportPng) }
     val pngOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) {
         it?.let { u -> vm.exportPng(u, vm.draftBitmap()) }
@@ -82,8 +86,8 @@ fun DraftScreen(vm: AppVm) {
                 OBtn("↷") { vm.draftRedo() }
                 OBtn(if (vm.draftGrid) "Сітка ✓" else "Сітка") { vm.draftGrid = !vm.draftGrid }
                 OBtn("Вмістити") { vm.draftScale = 0f }
-                Dropdown("Ш: ", sizes, d.w, { "$it" }) { vm.draftResize(it, d.h) }
-                Dropdown("В: ", sizes, d.h, { "$it" }) { vm.draftResize(d.w, it) }
+                Dropdown("Ш: ", sizes, dw, { "$it" }) { vm.draftResize(it, dh) }
+                Dropdown("В: ", sizes, dh, { "$it" }) { vm.draftResize(dw, it) }
                 OBtn("Імпорт PNG") { pngIn.launch(arrayOf("image/*")) }
                 OBtn("Експорт PNG") { pngOut.launch("draft.png") }
                 OBtn("Очистити") {
