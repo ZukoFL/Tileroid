@@ -118,6 +118,9 @@ class LzView(val buf: MemBuf, val off: Int, val compSize: Int, val type: CompTyp
 
 data class Bookmark(val name: String, val off: Int)
 
+/** Збережена чернетка в нотатнику. */
+data class Note(val id: Long, val name: String, val w: Int, val h: Int)
+
 class Confirm(val title: String, val text: String, val yes: String, val onYes: () -> Unit)
 
 class AppVm(app: Application) : AndroidViewModel(app) {
@@ -196,7 +199,11 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var draftSelAdd by mutableStateOf(false)
     var draftGrid by mutableStateOf(true)
 
-    init { restore() }
+    /** Нотатник: збережені чернетки (файли в пам'яті програми). */
+    val notes = mutableStateListOf<Note>()
+    private val notesDir get() = File(ctx.filesDir, "notebook").apply { mkdirs() }
+
+    init { restore(); loadNotes() }
 
     fun toast(s: String) { message = s }
 
@@ -520,6 +527,88 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         for (j in 0 until h) for (i in 0 until w) for (k in 0 until 64)
             px[(j * 8 + k / 8) * pw + i * 8 + k % 8] = pal[(pb + tiles[j * w + i][k]) and 0xFF]
         return Bitmap.createBitmap(pw, h * 8, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, pw, 0, 0, pw, h * 8) }
+    }
+
+    // ================= Нотатник =================
+
+    private fun loadNotes() {
+        try {
+            val list = notesDir.listFiles { f -> f.name.endsWith(".bin") }?.mapNotNull { f ->
+                val id = f.name.removeSuffix(".bin").toLongOrNull() ?: return@mapNotNull null
+                val d = readNoteDraft(id) ?: return@mapNotNull null
+                val name = File(notesDir, "$id.txt").takeIf { it.exists() }?.readText() ?: "Чернетка"
+                Note(id, name, d.w, d.h)
+            } ?: emptyList()
+            notes.clear(); notes.addAll(list.sortedByDescending { it.id })
+        } catch (_: Exception) {}
+    }
+
+    private fun readNoteDraft(id: Long): Draft? = try {
+        val d = Draft(1, 1)
+        DataInputStream(File(notesDir, "$id.bin").inputStream().buffered()).use { if (d.load(it)) d else null }
+    } catch (_: Exception) { null }
+
+    private fun writeNote(id: Long, name: String) {
+        val d = draftModel.draft
+        DataOutputStream(File(notesDir, "$id.bin").outputStream().buffered()).use { d.save(it) }
+        File(notesDir, "$id.txt").writeText(name)
+    }
+
+    /** Зберігає поточну чернетку в нотатник як новий запис. */
+    fun saveNote(name: String) {
+        draftModel.commitFloat()
+        val id = System.currentTimeMillis()
+        val n = name.trim().ifEmpty { "Чернетка ${notes.size + 1}" }
+        try {
+            writeNote(id, n)
+            notes.add(0, Note(id, n, draftModel.draft.w, draftModel.draft.h))
+            toast("Збережено в нотатник: $n")
+        } catch (e: Exception) { toast("Не вдалося зберегти: ${e.message}") }
+    }
+
+    /** Перезаписує запис поточною чернеткою. */
+    fun updateNote(note: Note) {
+        draftModel.commitFloat()
+        try {
+            writeNote(note.id, note.name)
+            val i = notes.indexOfFirst { it.id == note.id }
+            if (i >= 0) notes[i] = note.copy(w = draftModel.draft.w, h = draftModel.draft.h)
+            toast("«${note.name}» оновлено")
+        } catch (e: Exception) { toast("Не вдалося зберегти: ${e.message}") }
+    }
+
+    /** Відкриває запис у вкладці «Чернетка» (поточну чернетку можна повернути кнопкою ↶). */
+    fun openNote(note: Note) {
+        val src = readNoteDraft(note.id) ?: run { toast("Не вдалося прочитати запис"); return }
+        val m = draftModel
+        m.commitFloat()
+        m.draft.snapshot()
+        m.draft.setPixels(src.w, src.h, src.px.copyOf())
+        m.draftSel = null; m.draftScale = 0f; m.draftChanged()
+        tab = Tab.DRAFT
+        toast("Відкрито «${note.name}». Попередню чернетку можна повернути кнопкою ↶ над полотном")
+    }
+
+    fun renameNote(note: Note, name: String) {
+        val n = name.trim().ifEmpty { return }
+        try {
+            File(notesDir, "${note.id}.txt").writeText(n)
+            val i = notes.indexOfFirst { it.id == note.id }
+            if (i >= 0) notes[i] = note.copy(name = n)
+        } catch (_: Exception) {}
+    }
+
+    fun deleteNote(note: Note) {
+        File(notesDir, "${note.id}.bin").delete(); File(notesDir, "${note.id}.txt").delete()
+        notes.removeAll { it.id == note.id }
+    }
+
+    /** Мініатюра запису в поточній палітрі. */
+    fun noteBitmap(note: Note): Bitmap? {
+        val d = readNoteDraft(note.id) ?: return null
+        val pb = palBase; val p = pal
+        val out = IntArray(d.px.size) { p[(pb + d.px[it]) and 0xFF] }
+        return Bitmap.createBitmap(d.pw, d.ph, Bitmap.Config.ARGB_8888).apply { setPixels(out, 0, d.pw, 0, 0, d.pw, d.ph) }
     }
 
     // ================= Імпорт картинки в полотно =================

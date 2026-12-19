@@ -32,6 +32,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ua.tileroid.AppVm
+import ua.tileroid.Note
+import ua.tileroid.R
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import ua.tileroid.Confirm
 import ua.tileroid.Tab
 import ua.tileroid.core.CompType
@@ -71,6 +80,9 @@ fun ToolsScreen(vm: AppVm) {
                 }
             }
         }
+
+        // ---------- Нотатник ----------
+        Notebook(vm)
 
         // ---------- Патчі ----------
         Section("Патчі") {
@@ -132,6 +144,59 @@ private fun appVersion(): String {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     return remember {
         try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
+    }
+}
+
+@Composable
+private fun Notebook(vm: AppVm) {
+    var name by remember { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<Note?>(null) }
+    var newName by remember { mutableStateOf("") }
+    Section("Нотатник") {
+        Hint("Тут зберігаються твої чернетки. Збережи поточну чернетку під назвою, а потім відкривай її будь-коли — навіть після закриття програми.")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Field(name, { name = it }, "Назва (напр. напис меню)", Modifier.weight(1f))
+            Btn("Зберегти") { vm.saveNote(name); name = "" }
+        }
+        if (vm.notes.isEmpty()) Hint("Поки порожньо.")
+        vm.notes.forEach { note ->
+            val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, note, vm.pal, vm.palBase) {
+                value = withContext(Dispatchers.IO) { vm.noteBitmap(note)?.asImageBitmap() }
+            }
+            Row(
+                Modifier.fillMaxWidth().background(Color(0xFF15181C)).padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.size(56.dp).background(Color.Black), contentAlignment = Alignment.Center) {
+                    bmp?.let {
+                        Image(it, null, filterQuality = FilterQuality.None, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    }
+                }
+                Column(Modifier.weight(1f).clickable { vm.openNote(note) }) {
+                    Text(note.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${note.w}×${note.h} тайлів • " + java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(note.id)),
+                        fontSize = 11.sp, color = Color(0xFF9AA3AD),
+                    )
+                }
+                IconBtn(R.drawable.ic_sel_edit, "Перейменувати") { renaming = note; newName = note.name }
+                IconBtn(R.drawable.ic_bar_save, "Оновити поточною чернеткою") {
+                    vm.confirm = Confirm("Оновити запис?", "«${note.name}» буде замінено поточною чернеткою.", "Оновити") { vm.updateNote(note) }
+                }
+                IconBtn(R.drawable.ic_sel_deselect, "Видалити") {
+                    vm.confirm = Confirm("Видалити запис?", "«${note.name}» буде видалено з нотатника назавжди.", "Видалити") { vm.deleteNote(note) }
+                }
+            }
+        }
+    }
+    renaming?.let { note ->
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Перейменувати") },
+            text = { Field(newName, { newName = it }, "Назва", Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(onClick = { vm.renameNote(note, newName); renaming = null }) { Text("Готово") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Скасувати") } },
+        )
     }
 }
 
