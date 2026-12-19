@@ -61,8 +61,12 @@ enum class SelMode(val title: String, val hint: String, val icon: Int) {
 }
 
 /** Виділення в чернетці, у пікселях; mask — для виділення за кольором (null = весь прямокутник). */
-data class DraftSel(val x: Int, val y: Int, val w: Int, val h: Int, val mask: BooleanArray? = null) {
-    val tileAligned get() = mask == null && x % 8 == 0 && y % 8 == 0 && w % 8 == 0 && h % 8 == 0
+data class DraftSel(
+    val x: Int, val y: Int, val w: Int, val h: Int, val mask: BooleanArray? = null,
+    /** Маска складається з цілих тайлів (наприклад, кілька тайлових рамок разом). */
+    val maskByTiles: Boolean = false,
+) {
+    val tileAligned get() = (mask == null || maskByTiles) && x % 8 == 0 && y % 8 == 0 && w % 8 == 0 && h % 8 == 0
     val count: Int get() = mask?.count { it } ?: (w * h)
 }
 
@@ -188,6 +192,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var draftSel by mutableStateOf<DraftSel?>(null)
     var draftSelMode by mutableStateOf(SelMode.TILES)
     var draftPasteMode by mutableStateOf(PasteMode.SIMPLE)
+    /** Режим «додати до виділення»: нове виділення об'єднується з наявним. */
+    var draftSelAdd by mutableStateOf(false)
+    private var selBase: DraftSel? = null
     var draftFloat by mutableStateOf<FloatPiece?>(null); private set
     var draftGrid by mutableStateOf(true)
     /** Масштаб (екранних пікселів на піксель полотна); 0 = підігнати під екран. */
@@ -498,7 +505,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val c = f.clip
         draft.putRegion(f.x, f.y, c.pw, c.ph, c.px, c.mask)
         val cw = minOf(c.pw, draft.pw - f.x); val ch = minOf(c.ph, draft.ph - f.y)
-        draftSel = DraftSel(f.x, f.y, cw, ch, c.mask?.let { m -> BooleanArray(cw * ch) { m[(it / cw) * c.pw + it % cw] } })
+        draftSel = DraftSel(f.x, f.y, cw, ch, c.mask?.let { m -> BooleanArray(cw * ch) { m[(it / cw) * c.pw + it % cw] } }, maskByTiles = c.tileAligned)
         draftChanged()
     }
 
@@ -524,6 +531,26 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (s.x + s.w > draft.pw || s.y + s.h > draft.ph) draftSel = null
     }
 
+    /** Викликається на початку жесту виділення: запам'ятовує, до чого додавати. */
+    fun selGestureStart() {
+        commitFloat()
+        selBase = if (draftSelAdd) draftSel else null
+    }
+
+    /** Об'єднання двох виділень у одне (рамка + маска). */
+    private fun union(a: DraftSel, b: DraftSel): DraftSel {
+        val x0 = minOf(a.x, b.x); val y0 = minOf(a.y, b.y)
+        val x1 = maxOf(a.x + a.w, b.x + b.w); val y1 = maxOf(a.y + a.h, b.y + b.h)
+        val w = x1 - x0; val h = y1 - y0
+        val m = BooleanArray(w * h)
+        for (s in listOf(a, b)) for (j in 0 until s.h) for (i in 0 until s.w) {
+            if (s.mask == null || s.mask[j * s.w + i]) m[(s.y - y0 + j) * w + (s.x - x0 + i)] = true
+        }
+        return DraftSel(x0, y0, w, h, m, maskByTiles = a.tileAligned && b.tileAligned)
+    }
+
+    private fun setSel(n: DraftSel) { draftSel = selBase?.let { union(it, n) } ?: n }
+
     /** Виділення між двома точками (у пікселях); snap — вирівняти по тайлах. */
     fun draftSelect(ax: Int, ay: Int, bx: Int, by: Int, snap: Boolean) {
         commitFloat()
@@ -534,14 +561,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         }
         x0 = x0.coerceIn(0, draft.pw - 1); x1 = x1.coerceIn(0, draft.pw - 1)
         y0 = y0.coerceIn(0, draft.ph - 1); y1 = y1.coerceIn(0, draft.ph - 1)
-        draftSel = DraftSel(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+        setSel(DraftSel(x0, y0, x1 - x0 + 1, y1 - y0 + 1))
     }
 
     fun draftSelectColor(px: Int, py: Int, contiguous: Boolean) {
         commitFloat()
         val r = draft.colorMask(px, py, contiguous) ?: return
         val (b, m) = r
-        draftSel = DraftSel(b[0], b[1], b[2], b[3], m)
+        setSel(DraftSel(b[0], b[1], b[2], b[3], m))
     }
 
     fun draftCopy(cut: Boolean = false) {
@@ -562,7 +589,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         draft.snapshot()
         draft.putRegion(x, y, c.pw, c.ph, c.px, c.mask)
         val cw = minOf(c.pw, draft.pw - x); val ch = minOf(c.ph, draft.ph - y)
-        draftSel = DraftSel(x, y, cw, ch, c.mask?.let { m -> BooleanArray(cw * ch) { m[(it / cw) * c.pw + it % cw] } })
+        draftSel = DraftSel(x, y, cw, ch, c.mask?.let { m -> BooleanArray(cw * ch) { m[(it / cw) * c.pw + it % cw] } }, maskByTiles = c.tileAligned)
         draftChanged()
     }
 

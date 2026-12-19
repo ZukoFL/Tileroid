@@ -102,6 +102,7 @@ fun DraftScreen(vm: AppVm) {
                 ) {
                     Text(
                         when {
+                            s.mask != null && s.tileAligned -> "${s.count / 64} т. "
                             s.mask != null -> "${s.count} пк "
                             s.tileAligned -> "${s.w / 8}×${s.h / 8} т. "
                             else -> "${s.w}×${s.h} пк "
@@ -113,6 +114,11 @@ fun DraftScreen(vm: AppVm) {
                     else if (vm.draftSelMode == SelMode.TILES && s.tileAligned) 8 else 1
                     ScrollRow {
                         if (fl != null) IconBtn(R.drawable.ic_sel_done, "Готово", active = true) { vm.commitFloat() }
+                        IconBtn(R.drawable.ic_sel_add, "Додати до виділення", active = vm.draftSelAdd) {
+                            vm.draftSelAdd = !vm.draftSelAdd
+                            if (vm.draftSelAdd) vm.draftTool = DraftTool.SELECT
+                            vm.toast(if (vm.draftSelAdd) "Додавання увімкнено: нові виділення приєднуються до наявного" else "Додавання вимкнено")
+                        }
                         IconBtn(R.drawable.ic_sel_copy, "Копіювати") { vm.draftCopy() }
                         IconBtn(R.drawable.ic_sel_cut, "Вирізати") { vm.draftCopy(cut = true) }
                         IconBtn(R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF])) { vm.draftFillSel() }
@@ -174,6 +180,7 @@ fun DraftScreen(vm: AppVm) {
                         val fx0 = fl?.x ?: 0; val fy0 = fl?.y ?: 0
                         val mode = vm.draftSelMode
                         val rectSel = fl == null && tool == DraftTool.SELECT && (mode == SelMode.TILES || mode == SelMode.PIXELS)
+                        if (fl == null && tool == DraftTool.SELECT) vm.selGestureStart()
                         if (rectSel) vm.draftSelect(sx, sy, sx, sy, mode == SelMode.TILES)
                         if (fl == null && (tool == DraftTool.PEN || tool == DraftTool.ERASER)) {
                             d.snapshot(); drew = true; d[sx, sy] = col; vm.draftChanged()
@@ -370,7 +377,7 @@ fun DraftScreen(vm: AppVm) {
             if (vm.draftFloat != null) "Тягни шматок пальцем • торкнись поза ним — закріпити"
             else when (vm.draftTool) {
                 DraftTool.SELECT -> when (vm.draftSelMode) {
-                    SelMode.TILES -> "Проведи пальцем, щоб виділити тайли • стрілки зсувають на тайл"
+                    SelMode.TILES -> if (vm.draftSelAdd) "Додавання: проведи пальцем — тайли приєднаються до виділення" else "Проведи пальцем, щоб виділити тайли • стрілки зсувають на тайл"
                     SelMode.PIXELS -> "Проведи пальцем, щоб виділити пікселі • стрілки зсувають на піксель"
                     SelMode.WAND -> "Торкнись кольору — виділяться суміжні пікселі цього кольору"
                     SelMode.COLOR -> "Торкнись кольору — виділиться весь цей колір на полотні"
