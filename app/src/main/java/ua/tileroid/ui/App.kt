@@ -37,6 +37,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ua.tileroid.AppVm
+import ua.tileroid.R
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.size
 import ua.tileroid.Tab
 import ua.tileroid.core.hex
 
@@ -86,13 +91,13 @@ fun App(vm: AppVm) {
                 },
                 actions = {
                     if (vm.rom != null) {
-                        TextButton(onClick = vm::undo) { Text("↶", fontSize = 22.sp) }
-                        TextButton(onClick = vm::redo) { Text("↷", fontSize = 22.sp) }
-                        TextButton(onClick = {
+                        BarIcon(R.drawable.ic_bar_undo, "Скасувати") { vm.undo() }
+                        BarIcon(R.drawable.ic_bar_redo, "Повторити") { vm.redo() }
+                        BarIcon(R.drawable.ic_bar_save, "Зберегти") {
                             if (vm.canSaveInPlace) vm.saveRom() else saveAs.launch(vm.romName)
-                        }) { Text("Зберегти") }
+                        }
                     }
-                    TextButton(onClick = { openRom.launch(arrayOf("*/*")) }) { Text("Відкрити") }
+                    BarIcon(R.drawable.ic_bar_open, "Відкрити ROM") { openRom.launch(arrayOf("*/*")) }
                 },
             )
         },
@@ -166,5 +171,12 @@ private fun Welcome(onOpen: () -> Unit) {
                 "• Інструменти — LZ77, файли NDS, вказівники, тайлмапи, PNG, патчі IPS/BPS\n\n" +
                 "Оригінальний файл не змінюється, доки ти не натиснеш «Зберегти».",
         )
+    }
+}
+
+@Composable
+private fun BarIcon(icon: Int, label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(painterResource(icon), contentDescription = label, tint = Accent, modifier = Modifier.size(26.dp))
     }
 }
