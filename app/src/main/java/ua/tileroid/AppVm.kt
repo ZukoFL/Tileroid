@@ -38,15 +38,23 @@ enum class DraftTool(val title: String, val icon: Int) {
     ERASER("Гумка", R.drawable.ic_tool_eraser),
     FILL("Заливка", R.drawable.ic_tool_fill),
     PICK("Піпетка", R.drawable.ic_tool_pick),
-    SELECT("Виділити тайли", R.drawable.ic_tool_sel_tiles),
-    SELECT_PX("Виділити пікселі", R.drawable.ic_tool_sel_px),
+    SELECT("Виділення", R.drawable.ic_tool_sel_tiles),
     PASTE("Вставити", R.drawable.ic_tool_paste),
     HAND("Рука", R.drawable.ic_tool_hand),
 }
 
-/** Виділення в чернетці, у пікселях. */
-data class DraftSel(val x: Int, val y: Int, val w: Int, val h: Int) {
-    val tileAligned get() = x % 8 == 0 && y % 8 == 0 && w % 8 == 0 && h % 8 == 0
+/** Тип виділення в чернетці. */
+enum class SelMode(val title: String, val hint: String, val icon: Int) {
+    TILES("Тайли", "рамка по сітці тайлів", R.drawable.ic_tool_sel_tiles),
+    PIXELS("Пікселі", "рамка до пікселя", R.drawable.ic_tool_sel_px),
+    WAND("Паличка", "суміжні того ж кольору", R.drawable.ic_tool_sel_wand),
+    COLOR("Увесь колір", "цей колір по всьому полотну", R.drawable.ic_tool_sel_color),
+}
+
+/** Виділення в чернетці, у пікселях; mask — для виділення за кольором (null = весь прямокутник). */
+data class DraftSel(val x: Int, val y: Int, val w: Int, val h: Int, val mask: BooleanArray? = null) {
+    val tileAligned get() = mask == null && x % 8 == 0 && y % 8 == 0 && w % 8 == 0 && h % 8 == 0
+    val count: Int get() = mask?.count { it } ?: (w * h)
 }
 
 /** Блок тайлів для редактора: bw×bh тайлів, лівий верхній — (tx, ty) у сітці з cols стовпців від base. */
@@ -59,7 +67,12 @@ data class TileSel(val origin: Int, val w: Int, val h: Int, val cols: Int)
  * Буфер обміну: шматок картинки pw×ph пікселів (номери кольорів), тож вставляється
  * навіть в інший формат чи ROM. tileAligned — шматок вирізано рівно по тайлах.
  */
-class TileClip(val pw: Int, val ph: Int, val px: IntArray, val source: String, val tileAligned: Boolean = true) {
+class TileClip(
+    val pw: Int, val ph: Int, val px: IntArray, val source: String,
+    val tileAligned: Boolean = true,
+    /** Які пікселі належать шматку (для виділення за кольором); null — усі. */
+    val mask: BooleanArray? = null,
+) {
     val w: Int get() = (pw + 7) / 8
     val h: Int get() = (ph + 7) / 8
 
@@ -164,6 +177,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var draftRev by mutableIntStateOf(0); private set
     var draftTool by mutableStateOf(DraftTool.PEN)
     var draftSel by mutableStateOf<DraftSel?>(null)
+    var draftSelMode by mutableStateOf(SelMode.TILES)
     var draftGrid by mutableStateOf(true)
     /** Масштаб (екранних пікселів на піксель полотна); 0 = підігнати під екран. */
     var draftScale by mutableFloatStateOf(0f)
@@ -397,7 +411,16 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val x = tx.coerceIn(0, maxOf(0, cols - 1))
         val w = minOf(c.w, cols - x)
         val s = TileSel(offset + (ty * cols + x) * fmt.bytesPerTile, w, c.h, cols)
-        val tiles = (0 until c.h).flatMap { j -> (0 until w).map { i -> c.tiles[j * c.w + i] } }
+        val existing = readSel(s)
+        val tiles = (0 until c.h).flatMap { j ->
+            (0 until w).map { i ->
+                IntArray(64) { k ->
+                    val px = i * 8 + k % 8; val py = j * 8 + k / 8
+                    val inside = px < c.pw && py < c.ph && (c.mask == null || c.mask[py * c.pw + px])
+                    if (inside) c.px[py * c.pw + px] else existing[j * w + i][k]
+                }
+            }
+        }
         writeTiles(s, tiles)
         sel = s; pasteMode = false
         toast(if (w < c.w) "Вставлено, але обрізано справа: не влізло в ряд" else "Вставлено ${c.w}×${c.h} тайлів")
@@ -462,10 +485,16 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         draftSel = DraftSel(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
     }
 
+    fun draftSelectColor(px: Int, py: Int, contiguous: Boolean) {
+        val r = draft.colorMask(px, py, contiguous) ?: return
+        val (b, m) = r
+        draftSel = DraftSel(b[0], b[1], b[2], b[3], m)
+    }
+
     fun draftCopy(cut: Boolean = false) {
         val s = draftSel ?: run { toast("Спершу виділи"); return }
-        clip = TileClip(s.w, s.h, draft.region(s.x, s.y, s.w, s.h), "Чернетка", s.tileAligned)
-        if (cut) { draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, 0); draftChanged() }
+        clip = TileClip(s.w, s.h, draft.region(s.x, s.y, s.w, s.h), "Чернетка", s.tileAligned, s.mask?.copyOf())
+        if (cut) { draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask); draftChanged() }
         toast((if (cut) "Вирізано" else "Скопійовано") + " ${s.w}×${s.h} пікс. Вставити можна тут або на вкладці «Тайли»")
     }
 
@@ -476,19 +505,28 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val y = if (c.tileAligned) Math.floorDiv(py, 8) * 8 else py
         if (x !in 0 until draft.pw || y !in 0 until draft.ph) return
         draft.snapshot()
-        draft.putRegion(x, y, c.pw, c.ph, c.px)
-        draftSel = DraftSel(x, y, minOf(c.pw, draft.pw - x), minOf(c.ph, draft.ph - y))
+        draft.putRegion(x, y, c.pw, c.ph, c.px, c.mask)
+        val cw = minOf(c.pw, draft.pw - x); val ch = minOf(c.ph, draft.ph - y)
+        draftSel = DraftSel(x, y, cw, ch, c.mask?.let { m -> BooleanArray(cw * ch) { m[(it / cw) * c.pw + it % cw] } })
         draftChanged()
     }
 
     fun draftFillSel() {
         val s = draftSel ?: return
-        draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, color); draftChanged()
+        draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, color, s.mask); draftChanged()
     }
 
     fun draftFlip(horizontal: Boolean) {
         val s = draftSel ?: return
-        draft.snapshot(); draft.flipRegion(s.x, s.y, s.w, s.h, horizontal); draftChanged()
+        val data = draft.region(s.x, s.y, s.w, s.h)
+        fun src(i: Int): Int { val x = i % s.w; val y = i / s.w; return if (horizontal) y * s.w + (s.w - 1 - x) else (s.h - 1 - y) * s.w + x }
+        val fd = IntArray(data.size) { data[src(it)] }
+        val fm = s.mask?.let { m -> BooleanArray(m.size) { m[src(it)] } }
+        draft.snapshot()
+        draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask)
+        draft.putRegion(s.x, s.y, s.w, s.h, fd, fm)
+        draftSel = s.copy(mask = fm)
+        draftChanged()
     }
 
     // «Плаваюче» виділення: поки його рухаєш стрілками, те, що під ним, не псується
@@ -504,12 +542,12 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         if (floatBase == null || floatRev != draftRev || floatBase!!.size != draft.px.size) {
             floatData = draft.region(s.x, s.y, s.w, s.h)
             draft.snapshot()
-            draft.fillRegion(s.x, s.y, s.w, s.h, 0)
+            draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask)
             floatBase = draft.px.copyOf()
         }
         val base = floatBase!!
         System.arraycopy(base, 0, draft.px, 0, base.size)
-        draft.putRegion(nx, ny, s.w, s.h, floatData!!)
+        draft.putRegion(nx, ny, s.w, s.h, floatData!!, s.mask)
         draftSel = s.copy(x = nx, y = ny)
         draftChanged()
         floatRev = draftRev

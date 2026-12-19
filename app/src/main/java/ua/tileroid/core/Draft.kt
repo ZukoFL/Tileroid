@@ -91,12 +91,43 @@ class Draft(w: Int = 32, h: Int = 32) {
     /** Прямокутник пікселів (x, y, w, h — у пікселях). Поза полотном — 0. */
     fun region(x: Int, y: Int, w: Int, h: Int): IntArray = IntArray(w * h) { this[x + it % w, y + it / w].coerceAtLeast(0) }
 
-    fun putRegion(x: Int, y: Int, w: Int, h: Int, data: IntArray) {
-        for (j in 0 until h) for (i in 0 until w) this[x + i, y + j] = data[j * w + i]
+    /** mask (w×h): true — піксель вибраний; null — вибрано весь прямокутник. */
+    fun putRegion(x: Int, y: Int, w: Int, h: Int, data: IntArray, mask: BooleanArray? = null) {
+        for (j in 0 until h) for (i in 0 until w) if (mask == null || mask[j * w + i]) this[x + i, y + j] = data[j * w + i]
     }
 
-    fun fillRegion(x: Int, y: Int, w: Int, h: Int, v: Int) {
-        for (j in 0 until h) for (i in 0 until w) this[x + i, y + j] = v
+    fun fillRegion(x: Int, y: Int, w: Int, h: Int, v: Int, mask: BooleanArray? = null) {
+        for (j in 0 until h) for (i in 0 until w) if (mask == null || mask[j * w + i]) this[x + i, y + j] = v
+    }
+
+    /**
+     * Виділення за кольором: усі пікселі того ж кольору, що й (sx, sy) —
+     * лише суміжні (чарівна паличка) або по всьому полотну.
+     * Повертає рамку [x, y, w, h] і маску всередині неї.
+     */
+    fun colorMask(sx: Int, sy: Int, contiguous: Boolean): Pair<IntArray, BooleanArray>? {
+        val v = this[sx, sy]
+        if (v < 0) return null
+        val all = BooleanArray(pw * ph)
+        if (contiguous) {
+            val st = ArrayDeque<Int>(); st.add(sy * pw + sx)
+            while (st.isNotEmpty()) {
+                val p = st.removeLast()
+                if (all[p] || px[p] != v) continue
+                all[p] = true
+                val x = p % pw; val y = p / pw
+                if (x > 0) st.add(p - 1); if (x < pw - 1) st.add(p + 1)
+                if (y > 0) st.add(p - pw); if (y < ph - 1) st.add(p + pw)
+            }
+        } else for (i in px.indices) all[i] = px[i] == v
+        var x0 = pw; var y0 = ph; var x1 = -1; var y1 = -1
+        for (i in all.indices) if (all[i]) {
+            val x = i % pw; val y = i / pw
+            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+        }
+        if (x1 < 0) return null
+        val w = x1 - x0 + 1; val h = y1 - y0 + 1
+        return intArrayOf(x0, y0, w, h) to BooleanArray(w * h) { all[(y0 + it / w) * pw + x0 + it % w] }
     }
 
     fun flipRegion(x: Int, y: Int, w: Int, h: Int, horizontal: Boolean) {
