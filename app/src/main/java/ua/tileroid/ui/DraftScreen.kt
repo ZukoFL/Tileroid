@@ -143,10 +143,9 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         IconBtn(R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF])) { m.draftFillSel() }
                         IconBtn(R.drawable.ic_sel_flip, "Дзеркало") { m.draftFlip(true) }
                         IconBtn(R.drawable.ic_sel_flip, "Перевернути", rotate = 90f) { m.draftFlip(false) }
-                        IconBtn(R.drawable.ic_sel_left, "Вліво") { m.draftNudge(-step, 0) }
-                        IconBtn(R.drawable.ic_sel_up, "Вгору") { m.draftNudge(0, -step) }
-                        IconBtn(R.drawable.ic_sel_down, "Вниз") { m.draftNudge(0, step) }
-                        IconBtn(R.drawable.ic_sel_right, "Вправо") { m.draftNudge(step, 0) }
+                        IconBtn(R.drawable.ic_tool_paste_move, "Перемістити пальцем", active = fl != null) {
+                            if (fl == null) m.liftSelection() else m.commitFloat()
+                        }
                         IconBtn(R.drawable.ic_sel_deselect, "Зняти виділення") { m.commitFloat(); m.draftSel = null }
                     }
                 }
