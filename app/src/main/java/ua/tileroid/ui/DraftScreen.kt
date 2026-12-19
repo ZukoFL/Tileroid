@@ -135,8 +135,13 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         if (fl != null) IconBtn(R.drawable.ic_sel_done, "Готово", active = true) { m.commitFloat() }
                         IconBtn(R.drawable.ic_sel_add, "Додати до виділення", active = vm.draftSelAdd) {
                             vm.draftSelAdd = !vm.draftSelAdd
-                            if (vm.draftSelAdd) vm.draftTool = DraftTool.SELECT
-                            vm.toast(if (vm.draftSelAdd) "Додавання увімкнено: нові виділення приєднуються до наявного" else "Додавання вимкнено")
+                            if (vm.draftSelAdd) { vm.draftSelSub = false; vm.draftTool = DraftTool.SELECT }
+                            vm.toast(if (vm.draftSelAdd) "Додавання: нові виділення приєднуються до наявного" else "Додавання вимкнено")
+                        }
+                        IconBtn(R.drawable.ic_sel_sub, "Відняти від виділення", active = vm.draftSelSub) {
+                            vm.draftSelSub = !vm.draftSelSub
+                            if (vm.draftSelSub) { vm.draftSelAdd = false; vm.draftTool = DraftTool.SELECT }
+                            vm.toast(if (vm.draftSelSub) "Віднімання: нові виділення вирізаються з наявного" else "Віднімання вимкнено")
                         }
                         IconBtn(R.drawable.ic_sel_copy, "Копіювати") { m.draftCopy() }
                         IconBtn(R.drawable.ic_sel_cut, "Вирізати") { m.draftCopy(cut = true) }
@@ -398,8 +403,12 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
             if (m.draftFloat != null) "Тягни шматок пальцем • торкнись поза ним — закріпити"
             else when (vm.draftTool) {
                 DraftTool.SELECT -> when (vm.draftSelMode) {
-                    SelMode.TILES -> if (vm.draftSelAdd) "Додавання: проведи пальцем — тайли приєднаються до виділення" else "Проведи пальцем, щоб виділити тайли • стрілки зсувають на тайл"
-                    SelMode.PIXELS -> "Проведи пальцем, щоб виділити пікселі • стрілки зсувають на піксель"
+                    SelMode.TILES -> when {
+                        vm.draftSelAdd -> "Додавання: проведи пальцем — тайли приєднаються до виділення"
+                        vm.draftSelSub -> "Віднімання: проведи пальцем — тайли приберуться з виділення"
+                        else -> "Проведи пальцем, щоб виділити тайли"
+                    }
+                    SelMode.PIXELS -> "Проведи пальцем, щоб виділити пікселі"
                     SelMode.WAND -> "Торкнись кольору — виділяться суміжні пікселі цього кольору"
                     SelMode.COLOR -> "Торкнись кольору — виділиться весь цей колір на полотні"
                 }

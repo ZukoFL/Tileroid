@@ -197,6 +197,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var draftPasteMode by mutableStateOf(PasteMode.SIMPLE)
     /** Режим «додати до виділення»: нове виділення об'єднується з наявним. */
     var draftSelAdd by mutableStateOf(false)
+    /** Режим «відняти від виділення»: нове виділення вирізається з наявного. */
+    var draftSelSub by mutableStateOf(false)
     var draftGrid by mutableStateOf(true)
 
     /** Нотатник: збережені чернетки (файли в пам'яті програми). */

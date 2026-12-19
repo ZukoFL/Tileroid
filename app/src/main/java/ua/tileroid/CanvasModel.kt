@@ -94,7 +94,7 @@ class CanvasModel(
     /** Викликається на початку жесту виділення: запам'ятовує, до чого додавати. */
     fun selGestureStart() {
         commitFloat()
-        selBase = if (vm.draftSelAdd) draftSel else null
+        selBase = if (vm.draftSelAdd || vm.draftSelSub) draftSel else null
     }
 
     /** Об'єднання двох виділень у одне (рамка + маска). */
@@ -109,7 +109,35 @@ class CanvasModel(
         return DraftSel(x0, y0, w, h, m, maskByTiles = a.tileAligned && b.tileAligned)
     }
 
-    private fun setSel(n: DraftSel) { draftSel = selBase?.let { union(it, n) } ?: n }
+    /** Різниця: a без пікселів b; null — якщо нічого не лишилось. */
+    private fun subtract(a: DraftSel, b: DraftSel): DraftSel? {
+        val m = BooleanArray(a.w * a.h) { i -> a.mask?.get(i) ?: true }
+        for (j in 0 until b.h) for (i in 0 until b.w) {
+            if (b.mask != null && !b.mask[j * b.w + i]) continue
+            val x = b.x + i - a.x; val y = b.y + j - a.y
+            if (x in 0 until a.w && y in 0 until a.h) m[y * a.w + x] = false
+        }
+        // підрізаємо рамку до того, що лишилось
+        var x0 = a.w; var y0 = a.h; var x1 = -1; var y1 = -1
+        for (i in m.indices) if (m[i]) {
+            val x = i % a.w; val y = i / a.w
+            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+        }
+        if (x1 < 0) return null
+        val w = x1 - x0 + 1; val h = y1 - y0 + 1
+        val nm = BooleanArray(w * h) { m[(y0 + it / w) * a.w + x0 + it % w] }
+        val tiles = a.tileAligned && b.tileAligned
+        return DraftSel(a.x + x0, a.y + y0, w, h, nm, maskByTiles = tiles)
+    }
+
+    private fun setSel(n: DraftSel) {
+        val base = selBase
+        draftSel = when {
+            base == null -> n
+            vm.draftSelSub -> subtract(base, n)
+            else -> union(base, n)
+        }
+    }
 
     /** Виділення між двома точками (у пікселях); snap — вирівняти по тайлах. */
     fun draftSelect(ax: Int, ay: Int, bx: Int, by: Int, snap: Boolean) {
