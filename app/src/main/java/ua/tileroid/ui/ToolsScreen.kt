@@ -81,18 +81,26 @@ fun ToolsScreen(vm: AppVm) {
             }
         }
 
-        // ---------- Нотатник ----------
-        Notebook(vm)
-
-        // ---------- Патчі ----------
-        Section("Патчі") {
-            Hint("Патч містить лише твої зміни — ним зручно ділитися перекладом. IPS — для ROM до 16 МБ, BPS — для будь-яких (зокрема NDS).")
-            ScrollRow {
-                Btn("Створити IPS") { mkIps.launch("$base.ips") }
-                Btn("Створити BPS") { mkBps.launch("$base.bps") }
-                OBtn("Накласти патч") { applyP.launch(arrayOf("*/*")) }
+        // ---------- Закладки ----------
+        Section("Закладки") {
+            var name by remember { mutableStateOf("") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Field(name, { name = it }, "Назва (напр. шрифт)", Modifier.weight(1f))
+                Btn("+ 0x${hex(vm.offset)}") { vm.addBookmark(name); name = "" }
+            }
+            vm.bookmarks.forEach { bm ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${bm.name}  •  0x${hex(bm.off)}", fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).clickable { if (vm.lz != null) vm.closeLz(true); vm.goto(bm.off); vm.tab = Tab.TILES }.padding(6.dp),
+                    )
+                    OBtn("✕") { vm.removeBookmark(bm) }
+                }
             }
         }
+
+        // ---------- Нотатник ----------
+        Notebook(vm)
 
         // ---------- NDS ----------
         if (Nds.isNds(r)) NdsFiles(vm)
@@ -114,21 +122,13 @@ fun ToolsScreen(vm: AppVm) {
             }
         }
 
-        // ---------- Закладки ----------
-        Section("Закладки") {
-            var name by remember { mutableStateOf("") }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Field(name, { name = it }, "Назва (напр. шрифт)", Modifier.weight(1f))
-                Btn("+ 0x${hex(vm.offset)}") { vm.addBookmark(name); name = "" }
-            }
-            vm.bookmarks.forEach { bm ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${bm.name}  •  0x${hex(bm.off)}", fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).clickable { if (vm.lz != null) vm.closeLz(true); vm.goto(bm.off); vm.tab = Tab.TILES }.padding(6.dp),
-                    )
-                    OBtn("✕") { vm.removeBookmark(bm) }
-                }
+        // ---------- Патчі ----------
+        Section("Патчі") {
+            Hint("Патч містить лише твої зміни — ним зручно ділитися перекладом. IPS — для ROM до 16 МБ, BPS — для будь-яких (зокрема NDS).")
+            ScrollRow {
+                Btn("Створити IPS") { mkIps.launch("$base.ips") }
+                Btn("Створити BPS") { mkBps.launch("$base.bps") }
+                OBtn("Накласти патч") { applyP.launch(arrayOf("*/*")) }
             }
         }
 
@@ -183,7 +183,7 @@ private fun Notebook(vm: AppVm) {
                 IconBtn(R.drawable.ic_bar_save, "Оновити поточною чернеткою") {
                     vm.confirm = Confirm("Оновити запис?", "«${note.name}» буде замінено поточною чернеткою.", "Оновити") { vm.updateNote(note) }
                 }
-                IconBtn(R.drawable.ic_sel_deselect, "Видалити") {
+                IconBtn(R.drawable.ic_trash, "Видалити") {
                     vm.confirm = Confirm("Видалити запис?", "«${note.name}» буде видалено з нотатника назавжди.", "Видалити") { vm.deleteNote(note) }
                 }
             }
