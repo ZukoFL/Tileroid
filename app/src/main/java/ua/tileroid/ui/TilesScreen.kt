@@ -50,7 +50,7 @@ fun TilesScreen(vm: AppVm) {
                 OBtn("−") { if (vm.cols > 1) vm.cols-- }
                 Text("${vm.cols} у ряд", fontSize = 13.sp)
                 OBtn("+") { if (vm.cols < 64) vm.cols++ }
-                if (vm.selMode) Btn("✓ Виділення") { vm.selMode = false; vm.pasteMode = false }
+                if (vm.selMode) Btn("✓ Виділення") { vm.selMode = false; vm.pasteMode = false; vm.sel = null }
                 else OBtn("Виділити") { vm.selMode = true }
                 OBtn("Блок ${vm.block}×${vm.block}") { vm.block = when (vm.block) { 1 -> 2; 2 -> 4; else -> 1 } }
                 OBtn(if (vm.grid) "Сітка ✓" else "Сітка") { vm.grid = !vm.grid }
@@ -65,7 +65,7 @@ fun TilesScreen(vm: AppVm) {
         val savePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) {
             it?.let { u -> vm.exportPng(u, vm.selBitmap()) }
         }
-        if (vm.selMode || vm.clip != null) SelectionBar(vm) { savePng.launch("tiles_${hex(vm.activeSel?.origin ?: vm.offset)}.png") }
+        if (vm.selMode) SelectionBar(vm) { savePng.launch("tiles_${hex(vm.activeSel?.origin ?: vm.offset)}.png") }
         val page = vm.cols * vm.viewRows * bpt
         OffsetBar(
             vm, listOf(
@@ -207,7 +207,7 @@ private fun SelectionBar(vm: AppVm, onPng: () -> Unit) {
             ) { vm.clearSel() }
             IconBtn(R.drawable.ic_sel_all, "Виділити все на екрані") { vm.selectAllVisible() }
             IconBtn(R.drawable.ic_sel_png, "Зберегти PNG", enabled = s != null || c != null) { onPng() }
-            IconBtn(R.drawable.ic_sel_deselect, "Зняти виділення") { vm.sel = null; vm.pasteMode = false }
+            IconBtn(R.drawable.ic_sel_deselect, "Закрити панель виділення") { vm.sel = null; vm.pasteMode = false; vm.selMode = false }
         }
     }
 }
