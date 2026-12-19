@@ -86,7 +86,7 @@ fun TilesScreen(vm: AppVm) {
             // закладки і «до курсора» — праворуч від стрілок
             IconMenuBtn(
                 R.drawable.ic_bookmark, "Закладки", size = 40.dp,
-                listOf(MenuItem("Додати закладку тут", R.drawable.ic_bookmark) { bmDialog = true }) +
+                items = listOf(MenuItem("Додати закладку тут", R.drawable.ic_bookmark) { bmDialog = true }) +
                     vm.bookmarks.map { bm -> MenuItem("${bm.name} • 0x${hex(bm.off)}") { vm.goto(bm.off) } },
             )
             IconBtn(R.drawable.ic_to_cursor, "До курсора", size = 40.dp) {
