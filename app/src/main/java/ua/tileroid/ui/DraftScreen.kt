@@ -86,24 +86,33 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
     val sizes = listOf(4, 8, 16, 32, 64, 128)
     var toolsOpen by remember { mutableStateOf(false) }
     var sub by remember { mutableStateOf<DraftTool?>(null) }
+    var sizeDialog by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         // --- інструменти ---
         Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             ScrollRow {
-                OBtn("↶") { m.draftUndo() }
-                OBtn("↷") { m.draftRedo() }
-                OBtn(if (vm.draftGrid) "Сітка ✓" else "Сітка") { vm.draftGrid = !vm.draftGrid }
-                OBtn("Вмістити") { m.draftScale = 0f }
+                IconBtn(R.drawable.ic_bar_undo, "Скасувати") { m.draftUndo() }
+                IconBtn(R.drawable.ic_bar_redo, "Повторити") { m.draftRedo() }
+                IconBtn(R.drawable.ic_cv_grid, "Сітка", active = vm.draftGrid) { vm.draftGrid = !vm.draftGrid }
+                IconBtn(R.drawable.ic_cv_fit, "Вмістити") { m.draftScale = 0f }
                 if (!editor) {
-                    Dropdown("Ш: ", sizes, dw, { "$it" }) { m.draftResize(it, dh) }
-                    Dropdown("В: ", sizes, dh, { "$it" }) { m.draftResize(dw, it) }
-                    OBtn("Імпорт PNG") { pngIn.launch(arrayOf("image/*")) }
+                    IconBtn(R.drawable.ic_cv_size, "Розмір полотна") { sizeDialog = true }
+                    IconBtn(R.drawable.ic_cv_import, "Імпорт PNG") { pngIn.launch(arrayOf("image/*")) }
                 }
-                OBtn("Експорт PNG") { pngOut.launch(if (editor) "tiles.png" else "draft.png") }
-                OBtn("Очистити") {
-                    vm.confirm = Confirm("Очистити чернетку?", if (editor) "Усі тайли блоку заповняться кольором 0. Скасувати можна кнопкою ↶." else "Усе полотно заповниться кольором 0. Скасувати можна кнопкою ↶.", "Очистити") { m.draftClear() }
+                IconBtn(R.drawable.ic_cv_export, "Експорт PNG") { pngOut.launch(if (editor) "tiles.png" else "draft.png") }
+                IconBtn(R.drawable.ic_cv_clear, "Очистити") {
+                    vm.confirm = Confirm(
+                        if (editor) "Очистити блок?" else "Очистити чернетку?",
+                        if (editor) "Усі тайли блоку заповняться кольором 0. Скасувати можна кнопкою ↶." else "Усе полотно заповниться кольором 0. Скасувати можна кнопкою ↶.",
+                        "Очистити",
+                    ) { m.draftClear() }
                 }
+                Text(if (editor) "${dw}×${dh} т." else "${dw}×${dh} тайлів", fontSize = 12.sp, color = Color(0xFF9AA3AD))
+            }
+            if (sizeDialog) SizeDialog(dw, dh, sizes, onDismiss = { sizeDialog = false }) { w, h ->
+                sizeDialog = false
+                if (w != dw || h != dh) m.draftResize(w, h)
             }
             m.draftSel?.let { s ->
                 Row(
@@ -462,4 +471,26 @@ private fun SubPanel(items: List<SubItem>) {
             }
         }
     }
+}
+
+/** Вибір ширини й висоти полотна (у тайлах). */
+@Composable
+private fun SizeDialog(w0: Int, h0: Int, sizes: List<Int>, onDismiss: () -> Unit, onApply: (Int, Int) -> Unit) {
+    var w by remember { mutableStateOf(w0) }
+    var h by remember { mutableStateOf(h0) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Розмір полотна") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Ширина: $w тайлів (${w * 8} пікс.)", fontSize = 14.sp)
+                ScrollRow { sizes.forEach { v -> if (v == w) Btn("$v") {} else OBtn("$v") { w = v } } }
+                Text("Висота: $h тайлів (${h * 8} пікс.)", fontSize = 14.sp)
+                ScrollRow { sizes.forEach { v -> if (v == h) Btn("$v") {} else OBtn("$v") { h = v } } }
+                Hint("Малюнок лишається в лівому верхньому куті; те, що не влізе, обріжеться (можна повернути кнопкою ↶).")
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { onApply(w, h) }) { Text("Готово") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Скасувати") } },
+    )
 }
