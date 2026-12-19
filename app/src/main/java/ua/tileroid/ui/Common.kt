@@ -109,10 +109,11 @@ fun OBtn(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, o
 
 /** Ряд кнопок, що прокручується вбік, якщо не влазить. */
 @Composable
-fun ScrollRow(content: @Composable RowScope.() -> Unit) {
+fun ScrollRow(center: Boolean = false, content: @Composable RowScope.() -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        // center: якщо кнопки вміщаються — стоять посередині, якщо ні — прокручуються
+        horizontalArrangement = if (center) Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally) else Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )

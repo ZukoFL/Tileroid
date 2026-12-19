@@ -92,7 +92,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
     Column(Modifier.fillMaxSize()) {
         // --- інструменти ---
         Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            ScrollRow {
+            ScrollRow(center = true) {
                 IconBtn(R.drawable.ic_bar_undo, "Скасувати") { m.draftUndo() }
                 IconBtn(R.drawable.ic_bar_redo, "Повторити") { m.draftRedo() }
                 IconMenuBtn(
@@ -146,7 +146,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                     val fl = m.draftFloat
                     val step = if (fl != null) (if (fl.clip.tileAligned) 8 else 1)
                     else if (vm.draftSelMode == SelMode.TILES && s.tileAligned) 8 else 1
-                    ScrollRow {
+                    ScrollRow(center = true) {
                         if (fl != null) IconBtn(R.drawable.ic_sel_done, "Готово", active = true) { m.commitFloat() }
                         // режим виділення: звичайне → додати → відняти → звичайне
                         IconBtn(
@@ -463,7 +463,8 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
             if (showHint || m.draftFloat != null) toolHint else status,
             fontSize = 12.sp,
             color = if (showHint || m.draftFloat != null) Color(0xFF9AA3AD) else Color(0xFFB8E6F5),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), maxLines = 1,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), maxLines = 1,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
 }
