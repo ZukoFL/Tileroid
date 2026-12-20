@@ -88,6 +88,59 @@ class Draft(w: Int = 32, h: Int = 32) {
         }
     }
 
+    // ---------- пензель, дзеркало, фігури ----------
+
+    /**
+     * Ставить «мазок» пензля розміром size у точку (x, y).
+     * mirror: біт 1 — віддзеркалити ліво/право, біт 2 — верх/низ (відносно центру полотна).
+     */
+    fun plot(x: Int, y: Int, v: Int, size: Int = 1, mirror: Int = 0) {
+        val o = (size - 1) / 2
+        for (dy in 0 until size) for (dx in 0 until size) {
+            val px = x + dx - o; val py = y + dy - o
+            this[px, py] = v
+            if (mirror and 1 != 0) this[pw - 1 - px, py] = v
+            if (mirror and 2 != 0) this[px, ph - 1 - py] = v
+            if (mirror == 3) this[pw - 1 - px, ph - 1 - py] = v
+        }
+    }
+
+    fun brushLine(x0: Int, y0: Int, x1: Int, y1: Int, v: Int, size: Int = 1, mirror: Int = 0) {
+        val steps = maxOf(kotlin.math.abs(x1 - x0), kotlin.math.abs(y1 - y0))
+        if (steps == 0) { plot(x0, y0, v, size, mirror); return }
+        for (k in 0..steps) plot(x0 + (x1 - x0) * k / steps, y0 + (y1 - y0) * k / steps, v, size, mirror)
+    }
+
+    fun rect(ax: Int, ay: Int, bx: Int, by: Int, v: Int, fill: Boolean, size: Int = 1, mirror: Int = 0) {
+        val x0 = minOf(ax, bx); val x1 = maxOf(ax, bx); val y0 = minOf(ay, by); val y1 = maxOf(ay, by)
+        if (fill) { for (y in y0..y1) for (x in x0..x1) plot(x, y, v, 1, mirror); return }
+        brushLine(x0, y0, x1, y0, v, size, mirror); brushLine(x0, y1, x1, y1, v, size, mirror)
+        brushLine(x0, y0, x0, y1, v, size, mirror); brushLine(x1, y0, x1, y1, v, size, mirror)
+    }
+
+    /** Еліпс (коло), вписаний у прямокутник між двома точками. */
+    fun ellipse(ax: Int, ay: Int, bx: Int, by: Int, v: Int, fill: Boolean, size: Int = 1, mirror: Int = 0) {
+        val x0 = minOf(ax, bx); val x1 = maxOf(ax, bx); val y0 = minOf(ay, by); val y1 = maxOf(ay, by)
+        val cx = (x0 + x1) / 2.0; val cy = (y0 + y1) / 2.0
+        val rx = (x1 - x0) / 2.0 + 0.5; val ry = (y1 - y0) / 2.0 + 0.5
+        fun inside(x: Int, y: Int): Boolean {
+            val dx = (x - cx) / rx; val dy = (y - cy) / ry
+            return dx * dx + dy * dy <= 1.0
+        }
+        for (y in y0..y1) for (x in x0..x1) {
+            if (!inside(x, y)) continue
+            val edge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)
+            if (fill) plot(x, y, v, 1, mirror) else if (edge) plot(x, y, v, size, mirror)
+        }
+    }
+
+    /** Замінює всі пікселі кольору from на to. Повертає кількість замінених. */
+    fun replaceColor(from: Int, to: Int): Int {
+        var n = 0
+        for (i in px.indices) if (px[i] == from) { px[i] = to; n++ }
+        return n
+    }
+
     /** Прямокутник пікселів (x, y, w, h — у пікселях). Поза полотном — 0. */
     fun region(x: Int, y: Int, w: Int, h: Int): IntArray = IntArray(w * h) { this[x + it % w, y + it / w].coerceAtLeast(0) }
 

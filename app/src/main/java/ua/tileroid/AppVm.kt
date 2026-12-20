@@ -41,9 +41,20 @@ enum class DraftTool(val title: String, val icon: Int) {
     ERASER("Гумка", R.drawable.ic_tool_eraser),
     FILL("Заливка", R.drawable.ic_tool_fill),
     PICK("Піпетка", R.drawable.ic_tool_pick),
+    SHAPE("Фігури", R.drawable.ic_tool_shapes),
+    REPLACE("Заміна кольору", R.drawable.ic_tool_replace),
     SELECT("Виділення", R.drawable.ic_tool_sel_tiles),
     PASTE("Вставити", R.drawable.ic_tool_paste),
     HAND("Рука", R.drawable.ic_tool_hand),
+}
+
+/** Фігура для інструмента «Фігури». */
+enum class ShapeMode(val title: String, val hint: String, val icon: Int) {
+    LINE("Лінія", "пряма між двома точками", R.drawable.ic_shape_line),
+    RECT("Прямокутник", "лише контур", R.drawable.ic_shape_rect),
+    RECT_FILL("Прямокутник", "заповнений", R.drawable.ic_shape_rect_fill),
+    ELLIPSE("Коло / овал", "лише контур", R.drawable.ic_shape_ellipse),
+    ELLIPSE_FILL("Коло / овал", "заповнене", R.drawable.ic_shape_ellipse_fill),
 }
 
 /** Спосіб вставки в чернетці. */
@@ -195,7 +206,19 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private val draftFile get() = File(ctx.filesDir, "draft.bin")
     var editorModel by mutableStateOf<CanvasModel?>(null); private set
     // спільні налаштування інструментів (однакові для чернетки й редактора)
-    var draftTool by mutableStateOf(DraftTool.PEN)
+    private var toolState by mutableStateOf(DraftTool.PEN)
+    /** Попередній інструмент — для подвійного дотику до круглої кнопки. */
+    var prevTool = DraftTool.ERASER
+    var draftTool: DraftTool
+        get() = toolState
+        set(v) { if (v != toolState) { prevTool = toolState; toolState = v } }
+    var draftShape by mutableStateOf(ShapeMode.LINE)
+    /** Розмір пензля (1–3 пікселі) для олівця, гумки й контурів фігур. */
+    var brushSize by mutableIntStateOf(1)
+    /** Дзеркальне малювання: 0 вимк, 1 ліво↔право, 2 верх↕низ, 3 обидва. */
+    var mirror by mutableIntStateOf(0)
+    /** Кут круглої кнопки інструментів: 0 праворуч унизу, 1 ліворуч унизу, 2 праворуч угорі, 3 ліворуч угорі. */
+    var toolCorner by mutableIntStateOf(0)
     var draftSelMode by mutableStateOf(SelMode.TILES)
     var draftPasteMode by mutableStateOf(PasteMode.SIMPLE)
     /** Режим «додати до виділення»: нове виділення об'єднується з наявним. */
@@ -995,6 +1018,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             .putString("pal", pal.joinToString(",") { Integer.toHexString(it) })
             .putBoolean("palDefault", palIsDefault)
             .putString("ptr", ptrMode.name)
+            .putInt("brush", brushSize).putInt("mirror", mirror).putInt("corner", toolCorner)
             .putString("bookmarks", bookmarks.joinToString("\n") { "${it.off}|${it.name.replace("\n", " ")}" })
             .apply()
     }
@@ -1016,6 +1040,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             if (draftFile.exists()) DataInputStream(draftFile.inputStream().buffered()).use { draftModel.draft.load(it) }
         } catch (_: Exception) {}
         try {
+            brushSize = prefs.getInt("brush", 1); mirror = prefs.getInt("mirror", 0); toolCorner = prefs.getInt("corner", 0)
             cols = prefs.getInt("cols", 16); block = prefs.getInt("block", 1); grid = prefs.getBoolean("grid", false)
             if (!romFile.exists()) return
             val r = mapRom()
