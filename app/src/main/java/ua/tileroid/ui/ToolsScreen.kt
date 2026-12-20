@@ -104,11 +104,11 @@ fun ToolsScreen(vm: AppVm) {
             }
         }
 
+    }
+    val rightCol: @Composable ColumnScope.() -> Unit = {
         // ---------- Нотатник ----------
         Notebook(vm)
 
-    }
-    val rightCol: @Composable ColumnScope.() -> Unit = {
         // ---------- NDS ----------
         if (Nds.isNds(r)) NdsFiles(vm)
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -514,11 +515,12 @@ fun ColorGrid(vm: AppVm) {
         }
         val perRow = 8
         val shown = minOf(count, 64)
-        for (r in 0 until (shown + perRow - 1) / perRow) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        for (r in 0 until (shown + perRow - 1) / perRow) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             for (k in 0 until perRow) {
                 val i = r * perRow + k
-                if (i < shown) Box(
-                    Modifier.size(20.dp).background(Color(vm.pal[(pb + i) and 0xFF]))
+                // квадратики розтягуються на всю ширину бічної колонки
+                if (i >= shown) Box(Modifier.weight(1f)) else Box(
+                    Modifier.weight(1f).aspectRatio(1f).background(Color(vm.pal[(pb + i) and 0xFF]))
                         .border(if (vm.color == i) 2.dp else 1.dp, if (vm.color == i) Accent else Color(0x44FFFFFF))
                         .clickable { vm.color = i },
                 )
