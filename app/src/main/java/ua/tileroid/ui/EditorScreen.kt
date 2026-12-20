@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -27,15 +28,18 @@ fun EditorScreen(vm: AppVm, t: EditorTarget) {
     val m = vm.editorModel ?: return
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(Modifier.weight(1f)) {
+            val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val info = "0x${hex(vm.tileOff(t, 0, 0))} • ${t.bw}×${t.bh} • ${vm.fmt.short}"
+            if (landscape) Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                // у ландшафті — в один рядок, щоб полотну лишилось більше висоти
+                Text("Редактор тайлів", fontWeight = FontWeight.Bold, color = Accent, fontSize = 16.sp)
+                Text("   $info", fontSize = 12.sp, color = Color(0xFF9AA3AD), maxLines = 1)
+            } else Column(Modifier.weight(1f)) {
                 Text("Редактор тайлів", fontWeight = FontWeight.Bold, color = Accent, fontSize = 17.sp)
-                Text(
-                    "0x${hex(vm.tileOff(t, 0, 0))} • ${t.bw}×${t.bh} • ${vm.fmt.title}",
-                    fontSize = 12.sp, color = Color(0xFF9AA3AD), maxLines = 1,
-                )
+                Text(info, fontSize = 12.sp, color = Color(0xFF9AA3AD), maxLines = 1)
             }
             OBtn("◀") { vm.startEditor(shift(vm, t, -1)) }
             OBtn("▶") { vm.startEditor(shift(vm, t, 1)) }

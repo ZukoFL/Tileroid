@@ -29,6 +29,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,9 +60,11 @@ fun PaletteScreen(vm: AppVm) {
         it?.let { u -> vm.saveBytes(u, Pal.toJasc(vm.pal).toByteArray(), "Палітру") }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    @Composable
+    fun Grid(modifier: Modifier) {
         // --- сітка 16×16 ---
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             for (r in 0 until 16) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (c in 0 until 16) {
                     val i = r * 16 + c
@@ -79,6 +84,9 @@ fun PaletteScreen(vm: AppVm) {
             }
         }
 
+    }
+    @Composable
+    fun Controls() {
         // --- кнопки ---
         ScrollRow(center = true) {
             IconBtn(R.drawable.ic_pal_load, "Завантажити палітру з ROM") { romDialog = false }
@@ -108,6 +116,21 @@ fun PaletteScreen(vm: AppVm) {
             "  Торкнись кольору — малювати ним; утримуй — змінити колір. Рамкою виділено поточний ряд палітри.\n" +
                 "  Значки: завантажити з ROM, записати в ROM, відкрити файл (.pal JASC / CrystalTile2 / RIFF, .act, .gpl), зберегти .pal, стандартні палітри.",
         )
+    }
+    if (landscape) {
+        // ландшафт: квадратна сітка на всю висоту ліворуч, кнопки й підказки праворуч
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val side = minOf(maxHeight - 20.dp, maxWidth * 0.55f)
+            Row(Modifier.fillMaxSize()) {
+                Grid(Modifier.padding(10.dp).width(side))
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 10.dp)) { Controls() }
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Grid(Modifier.padding(10.dp))
+            Controls()
+        }
     }
 
     editIndex?.let { i -> ColorEditorDialog(vm, i) { editIndex = null } }
