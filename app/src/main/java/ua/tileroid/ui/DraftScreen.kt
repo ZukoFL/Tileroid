@@ -232,8 +232,19 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                 m.draftScale = sc
                 m.draftPanX = (wPx - d.pw * sc) / 2f
                 m.draftPanY = (hPx - d.ph * sc) / 2f
+                m.fitted = true
             }
-            LaunchedEffect(wPx, hPx, d.w, d.h, m.draftScale <= 0f) { if (m.draftScale <= 0f) fit() }
+            // після повороту екрана: якщо масштаб не чіпали — знову вмістити по центру,
+            // інакше зберегти масштаб і лишити посередині ту саму частину полотна
+            LaunchedEffect(wPx, hPx, d.w, d.h, m.draftScale <= 0f) {
+                val sizeChanged = m.lastW != 0f && (m.lastW != wPx || m.lastH != hPx)
+                if (m.draftScale <= 0f || (sizeChanged && m.fitted)) fit()
+                else if (sizeChanged) {
+                    m.draftPanX += (wPx - m.lastW) / 2f
+                    m.draftPanY += (hPx - m.lastH) / 2f
+                }
+                m.lastW = wPx; m.lastH = hPx
+            }
 
             val pb = vm.palBase
             val img = remember(m.draftRev, vm.pal, pb, d.w, d.h) { m.draftBitmap().asImageBitmap() }
@@ -291,6 +302,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                 val old = m.draftScale
                                 val ns = (old * zoom).coerceIn(0.5f, 48f)
                                 val k = ns / old
+                                m.fitted = false
                                 m.draftPanX = c.x - (c.x - m.draftPanX) * k + pan.x
                                 m.draftPanY = c.y - (c.y - m.draftPanY) * k + pan.y
                                 m.draftScale = ns
@@ -308,7 +320,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                     val sc = m.draftScale.coerceAtLeast(0.01f)
                                     val tot = ch.position - down.position
                                     m.moveFloatTo(fx0 + (tot.x / sc).roundToInt(), fy0 + (tot.y / sc).roundToInt())
-                                } else { m.draftPanX += delta.x; m.draftPanY += delta.y }
+                                } else { m.fitted = false; m.draftPanX += delta.x; m.draftPanY += delta.y }
                                 continue
                             }
                             when (tool) {
@@ -316,7 +328,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                     d.line(lx, ly, x, y, col); lx = x; ly = y; m.draftChanged()
                                 }
                                 DraftTool.SELECT -> if (rectSel) m.draftSelect(sx, sy, x, y, mode == SelMode.TILES)
-                                DraftTool.HAND -> { m.draftPanX += delta.x; m.draftPanY += delta.y }
+                                DraftTool.HAND -> { m.fitted = false; m.draftPanX += delta.x; m.draftPanY += delta.y }
                                 else -> {}
                             }
                         }

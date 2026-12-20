@@ -27,6 +27,10 @@ class CanvasModel(
     var draftScale by mutableFloatStateOf(0f)
     var draftPanX by mutableFloatStateOf(0f)
     var draftPanY by mutableFloatStateOf(0f)
+    /** Полотно зараз «вміщене» (масштаб не змінювали) і розмір області, під який рахувався зсув. */
+    var fitted = false
+    var lastW = 0f
+    var lastH = 0f
 
     fun draftChanged() { draftRev++; onChanged?.invoke() }
 
