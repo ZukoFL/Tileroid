@@ -223,9 +223,15 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                 MenuItem("Повернути на 90° вліво", R.drawable.ic_rot_ccw) { m.draftRotate(false) },
                             ),
                         )
-                        IconBtn(R.drawable.ic_tool_paste_move, "Перемістити пальцем", active = fl != null) {
-                            if (fl == null) m.liftSelection() else m.commitFloat()
-                        }
+                        // переміщення: вирізати й рухати або рухати копію; поки шматок рухається — кнопка закріплює його
+                        if (fl != null) IconBtn(R.drawable.ic_tool_paste_move, "Закріпити", active = true) { m.commitFloat() }
+                        else IconMenuBtn(
+                            R.drawable.ic_tool_paste_move, "Перемістити пальцем",
+                            listOf(
+                                MenuItem("Вирізати й перемістити", R.drawable.ic_sel_cut) { m.liftSelection(copy = false) },
+                                MenuItem("Копіювати й перемістити", R.drawable.ic_sel_copy) { m.liftSelection(copy = true) },
+                            ),
+                        )
                         IconBtn(R.drawable.ic_sel_deselect, "Зняти виділення") { m.commitFloat(); m.draftSel = null }
                     }
                 }

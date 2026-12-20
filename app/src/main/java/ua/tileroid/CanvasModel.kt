@@ -94,17 +94,20 @@ class CanvasModel(
         draftChanged()
     }
 
-    /** Робить виділене «плаваючим»: його можна тягнути пальцем, а на старому місці лишається колір 0. */
-    fun liftSelection() {
+    /**
+     * Робить виділене «плаваючим», щоб тягнути його пальцем.
+     * copy = false — вирізати (на старому місці лишається колір 0), true — рухати копію, оригінал лишається.
+     */
+    fun liftSelection(copy: Boolean = false) {
         commitFloat()
         val s = draftSel ?: return
         val piece = TileClip(s.w, s.h, draft.region(s.x, s.y, s.w, s.h), source, s.tileAligned, s.mask?.copyOf())
         draft.snapshot()
-        draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask)
+        if (!copy) draft.fillRegion(s.x, s.y, s.w, s.h, 0, s.mask)
         val f = FloatPiece(s.x, s.y, piece, draft.px.copyOf())
         draftFloat = f
         applyFloat(f)
-        vm.toast("Тягни виділене пальцем; торкнись поза ним — закріпити")
+        vm.toast(if (copy) "Тягни копію пальцем; торкнись поза нею — закріпити" else "Тягни виділене пальцем; торкнись поза ним — закріпити")
     }
 
     /** Закріплює плаваючий шматок на полотні. */
