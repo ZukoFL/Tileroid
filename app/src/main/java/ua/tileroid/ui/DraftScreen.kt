@@ -216,7 +216,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         IconBtn(R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", enabled = s != null, badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF])) { m.draftFillSel() }
                         IconMenuBtn(
                             R.drawable.ic_sel_flip, "Віддзеркалити / повернути", enabled = s != null,
-                            listOf(
+                            items = listOf(
                                 MenuItem("Віддзеркалити по горизонталі", R.drawable.ic_sel_flip) { m.draftFlip(true) },
                                 MenuItem("Віддзеркалити по вертикалі", R.drawable.ic_sel_flip, rotate = 90f) { m.draftFlip(false) },
                                 MenuItem("Повернути на 90° вправо", R.drawable.ic_rot_cw) { m.draftRotate(true) },
@@ -227,7 +227,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         if (fl != null) IconBtn(R.drawable.ic_tool_paste_move, "Закріпити", active = true) { m.commitFloat() }
                         else IconMenuBtn(
                             R.drawable.ic_tool_paste_move, "Перемістити пальцем", enabled = s != null,
-                            listOf(
+                            items = listOf(
                                 MenuItem("Вирізати й перемістити", R.drawable.ic_sel_cut) { m.liftSelection(copy = false) },
                                 MenuItem("Копіювати й перемістити", R.drawable.ic_sel_copy) { m.liftSelection(copy = true) },
                             ),
