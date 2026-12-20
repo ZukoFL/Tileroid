@@ -108,25 +108,42 @@ class CanvasModel(
         val f = FloatPiece(s.x, s.y, piece, draft.px.copyOf())
         draftFloat = f
         applyFloat(f)
-        if (!quiet) vm.toast((if (copy) "Тягни копію" else "Тягни виділене") + " пальцем. Дотик в іншому місці — закріпити й узяти шматок звідти. ✓ — готово")
+        if (!quiet) vm.toast((if (copy) "Тягни копію" else "Тягни виділене") + " пальцем. Щоб узяти інший шматок — виділи його пальцем поза рамкою. ✓ — готово")
     }
 
     /** Чи останнє переміщення було «копіювати й перемістити» (щоб наступний шматок брався так само). */
     private var liftCopy = false
 
-    /**
-     * Дотик поза шматком: поточний шматок закріплюється, а під пальцем виділяється новий шматок
-     * такого самого розміру (по сітці тайлів, якщо шматок був тайловий) і стає «плаваючим».
-     */
-    fun pickAnotherAt(x: Int, y: Int) {
-        val f = draftFloat ?: return
-        val c = f.clip
+    /** Рамка нового виділення, яку малюєш пальцем поза «плаваючим» шматком (поки не відпустиш). */
+    var pickPreview by mutableStateOf<DraftSel?>(null)
+
+    /** Прямокутник між двома точками (у пікселях), snap — по сітці тайлів. */
+    fun rectBetween(ax: Int, ay: Int, bx: Int, by: Int, snap: Boolean): DraftSel {
+        var x0 = minOf(ax, bx); var x1 = maxOf(ax, bx); var y0 = minOf(ay, by); var y1 = maxOf(ay, by)
+        if (snap) {
+            x0 = Math.floorDiv(x0, 8) * 8; y0 = Math.floorDiv(y0, 8) * 8
+            x1 = Math.floorDiv(x1, 8) * 8 + 7; y1 = Math.floorDiv(y1, 8) * 8 + 7
+        }
+        x0 = x0.coerceIn(0, draft.pw - 1); x1 = x1.coerceIn(0, draft.pw - 1)
+        y0 = y0.coerceIn(0, draft.ph - 1); y1 = y1.coerceIn(0, draft.ph - 1)
+        return DraftSel(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+    }
+
+    /** Закріпити поточний шматок і взяти для переміщення нове виділення (будь-якого розміру). */
+    fun pickRegion(sel: DraftSel) {
+        if (draftFloat == null) return
         commitFloat()
-        var nx = x - c.pw / 2; var ny = y - c.ph / 2
-        if (c.tileAligned) { nx = Math.floorDiv(x, 8) * 8 - (c.pw / 8 / 2) * 8; ny = Math.floorDiv(y, 8) * 8 - (c.ph / 8 / 2) * 8 }
-        nx = nx.coerceIn(0, maxOf(0, draft.pw - c.pw)); ny = ny.coerceIn(0, maxOf(0, draft.ph - c.ph))
-        val w = minOf(c.pw, draft.pw - nx); val h = minOf(c.ph, draft.ph - ny)
-        draftSel = DraftSel(nx, ny, w, h)
+        draftSel = sel
+        liftSelection(liftCopy, quiet = true)
+    }
+
+    /** Закріпити поточний шматок і взяти для переміщення пікселі кольору під пальцем. */
+    fun pickByColor(x: Int, y: Int, contiguous: Boolean) {
+        if (draftFloat == null) return
+        val r = draft.colorMask(x, y, contiguous) ?: return
+        commitFloat()
+        val (b, m) = r
+        draftSel = DraftSel(b[0], b[1], b[2], b[3], m)
         liftSelection(liftCopy, quiet = true)
     }
 

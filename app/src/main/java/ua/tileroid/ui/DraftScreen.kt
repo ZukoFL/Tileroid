@@ -115,7 +115,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
             )
         }
     }
-    val toolHint = if (m.draftFloat != null) "Тягни шматок • дотик деінде — узяти шматок звідти • ✓ — готово"
+    val toolHint = if (m.draftFloat != null) "Тягни шматок • виділи пальцем інше місце, щоб узяти його • ✓ — готово"
         else when (vm.draftTool) {
             DraftTool.SELECT -> when (vm.draftSelMode) {
                 SelMode.TILES -> when {
@@ -332,6 +332,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                     transform = true
                                     if (drew) { d.cancelLast(); drew = false; m.draftChanged() }
                                     if (rectSel) m.draftSel = selBefore
+                                    m.pickPreview = null
                                 }
                                 val zoom = ev.calculateZoom(); val pan = ev.calculatePan(); val c = ev.calculateCentroid()
                                 val old = m.draftScale
@@ -355,7 +356,10 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                     val sc = m.draftScale.coerceAtLeast(0.01f)
                                     val tot = ch.position - down.position
                                     m.moveFloatTo(fx0 + (tot.x / sc).roundToInt(), fy0 + (tot.y / sc).roundToInt())
-                                } else { m.fitted = false; m.draftPanX += delta.x; m.draftPanY += delta.y }
+                                } else if (mode == SelMode.TILES || mode == SelMode.PIXELS) {
+                                    // поза шматком — рамка нового виділення будь-якого розміру
+                                    m.pickPreview = m.rectBetween(sx, sy, x, y, mode == SelMode.TILES)
+                                }
                                 continue
                             }
                             when (tool) {
@@ -369,8 +373,13 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                             }
                         }
                         if (fl != null) {
-                            // дотик поза шматком — закріпити його й узяти для переміщення шматок під пальцем
-                            if (!transform && !floatHit && moved < 24f) m.pickAnotherAt(sx, sy)
+                            // поза шматком: закріпити його й узяти для переміщення нове виділення
+                            if (!transform && !floatHit) {
+                                if (mode == SelMode.TILES || mode == SelMode.PIXELS) {
+                                    m.pickRegion(m.pickPreview ?: m.rectBetween(sx, sy, sx, sy, mode == SelMode.TILES))
+                                } else if (moved < 24f) m.pickByColor(sx, sy, mode == SelMode.WAND)
+                            }
+                            m.pickPreview = null
                         } else if (!transform && moved < 24f) when (tool) {
                             DraftTool.FILL -> if (d[sx, sy] >= 0) { d.snapshot(); d.fill(sx, sy, vm.color); m.draftChanged() }
                             DraftTool.PICK -> { val v = d[sx, sy]; if (v >= 0) vm.color = v }
@@ -412,6 +421,12 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         for (x in 1 until d.w) { val X = px0 + x * 8 * sc; if (X in left..right) drawLine(c, Offset(X, top), Offset(X, bottom)) }
                         for (y in 1 until d.h) { val Y = py0 + y * 8 * sc; if (Y in top..bottom) drawLine(c, Offset(left, Y), Offset(right, Y)) }
                     }
+                }
+                m.pickPreview?.let { s ->
+                    val tl = Offset(px0 + s.x * sc, py0 + s.y * sc)
+                    val sz = Size(s.w * sc, s.h * sc)
+                    drawRect(Color(0x3340C4FF), tl, sz)
+                    drawRect(Color(0xFF40C4FF), tl, sz, style = Stroke(3f))
                 }
                 m.draftSel?.let { s ->
                     val tl = Offset(px0 + s.x * sc, py0 + s.y * sc)
