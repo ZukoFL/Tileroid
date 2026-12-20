@@ -613,9 +613,9 @@ private fun SizeDialog(w0: Int, h0: Int, sizes: List<Int>, onDismiss: () -> Unit
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Ширина: $w тайлів (${w * 8} пікс.)", fontSize = 14.sp)
-                ScrollRow { sizes.forEach { v -> if (v == w) Btn("$v") {} else OBtn("$v") { w = v } } }
+                WrapRow { sizes.forEach { v -> if (v == w) Btn("$v") {} else OBtn("$v") { w = v } } }
                 Text("Висота: $h тайлів (${h * 8} пікс.)", fontSize = 14.sp)
-                ScrollRow { sizes.forEach { v -> if (v == h) Btn("$v") {} else OBtn("$v") { h = v } } }
+                WrapRow { sizes.forEach { v -> if (v == h) Btn("$v") {} else OBtn("$v") { h = v } } }
                 Hint("Малюнок лишається в лівому верхньому куті; те, що не влізе, обріжеться (можна повернути кнопкою ↶).")
             }
         },

@@ -211,8 +211,8 @@ private fun RomPaletteDialog(vm: AppVm, write: Boolean, onDismiss: () -> Unit) {
                 ScrollRow {
                     Dropdown("", PalType.entries, type, { it.title }) { type = it }
                 }
-                ScrollRow {
-                    Text("Кольорів:", fontSize = 13.sp)
+                Text("Кольорів:", fontSize = 13.sp)
+                WrapRow {
                     listOf(4, 16, 32, 256).forEach { v -> if (v == count) Btn("$v") {} else OBtn("$v") { count = v } }
                 }
                 Hint(

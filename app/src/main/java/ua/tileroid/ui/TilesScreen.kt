@@ -269,7 +269,7 @@ private fun ColsDialog(c0: Int, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
                     Text("$c", fontSize = 22.sp, color = Accent)
                     OBtn("+") { if (c < 64) c++ }
                 }
-                ScrollRow { listOf(1, 2, 4, 8, 16, 32, 64).forEach { v -> if (v == c) Btn("$v") {} else OBtn("$v") { c = v } } }
+                WrapRow { listOf(1, 2, 4, 8, 16, 32, 64).forEach { v -> if (v == c) Btn("$v") {} else OBtn("$v") { c = v } } }
                 Hint("Більше тайлів у ряду — дрібніше видно. Для спрайтів часто зручно 2, 4 або 8.")
             }
         },
