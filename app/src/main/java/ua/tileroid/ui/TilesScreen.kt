@@ -19,6 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
@@ -56,10 +59,8 @@ fun TilesScreen(vm: AppVm) {
     var colsDialog by remember { mutableStateOf(false) }
     var palDialog by remember { mutableStateOf(false) }
     var bmDialog by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize()) {
-        // --- налаштування перегляду ---
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
-            ScrollRow(center = true) {
+    val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val toolbar: @Composable RowScope.() -> Unit = {
                 FormatButton(vm)
                 OBtn("${vm.cols} у ряд ▾") { colsDialog = true }
                 IconBtn(R.drawable.ic_tool_sel_px, "Виділення", active = vm.selMode) {
@@ -75,14 +76,18 @@ fun TilesScreen(vm: AppVm) {
                     ),
                 )
                 if (f.bpp < 8) OBtn("Палітра ${vm.palRow} ▾") { palDialog = true }
-            }
+    }
+    Column(Modifier.fillMaxSize()) {
+        // --- налаштування перегляду (у ландшафті — в одному ряду з адресою) ---
+        if (!landscape) Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
+            ScrollRow(center = true, content = toolbar)
         }
         val savePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) {
             it?.let { u -> vm.exportPng(u, vm.selBitmap()) }
         }
         if (vm.selMode) SelectionBar(vm) { savePng.launch("tiles_${hex(vm.activeSel?.origin ?: vm.offset)}.png") }
         val page = vm.cols * vm.viewRows * bpt
-        OffsetBar(vm, listOf("байт" to 1, "тайл" to bpt, "ряд" to vm.cols * bpt, "екран" to page)) {
+        OffsetBar(vm, listOf("байт" to 1, "тайл" to bpt, "ряд" to vm.cols * bpt, "екран" to page), leading = if (landscape) toolbar else null) {
             // закладки і «до курсора» — праворуч від стрілок
             IconMenuBtn(
                 R.drawable.ic_bookmark, "Закладки", size = 40.dp,
@@ -98,12 +103,16 @@ fun TilesScreen(vm: AppVm) {
         if (bmDialog) BookmarkDialog(vm) { bmDialog = false }
         if (colsDialog) ColsDialog(vm.cols, onDismiss = { colsDialog = false }) { vm.cols = it; colsDialog = false }
         // --- сітка тайлів ---
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
+        BoxWithConstraints(
+            Modifier.weight(1f).fillMaxWidth().clipToBounds().background(Color.Black),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             val density = LocalDensity.current
             val wPx = with(density) { maxWidth.toPx() }
             val hPx = with(density) { maxHeight.toPx() }
             val cols = vm.cols
-            val tilePx = maxOf(1, (wPx / cols).toInt())
+            // тайли — на всю ширину, але не більші, ніж треба, щоб по висоті влазило щонайменше 8 рядів
+            val tilePx = maxOf(1, minOf(wPx / cols, hPx / 8f).toInt())
             val rows = maxOf(1, (hPx / tilePx).toInt())
             SideEffect { vm.viewRows = rows }
             val img = remember(vm.rev, vm.offset, vm.fmtId, cols, rows, vm.pal, vm.palRow, buf) {

@@ -29,6 +29,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -89,7 +91,46 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
     var sizeDialog by remember { mutableStateOf(false) }
     var pngMenu by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize()) {
+    // рядок стану: розмір полотна і виділення; підказка інструмента — кілька секунд після вибору
+    val sel = m.draftSel
+    val status = buildString {
+        append(if (editor) "Блок ${dw}×${dh} тайлів" else "Полотно ${dw}×${dh} тайлів")
+        if (sel != null) {
+            append(" • Виділено ")
+            append(
+                when {
+                    sel.mask != null && sel.tileAligned -> "${sel.count / 64} тайлів"
+                    sel.mask != null -> "${sel.count} пікселів"
+                    sel.tileAligned -> "${sel.w / 8}×${sel.h / 8} тайлів"
+                    else -> "${sel.w}×${sel.h} пікселів"
+                },
+            )
+        }
+    }
+    val toolHint = if (m.draftFloat != null) "Тягни шматок пальцем • торкнись поза ним — закріпити"
+        else when (vm.draftTool) {
+            DraftTool.SELECT -> when (vm.draftSelMode) {
+                SelMode.TILES -> when {
+                    vm.draftSelAdd -> "Додавання: проведи пальцем — тайли приєднаються до виділення"
+                    vm.draftSelSub -> "Віднімання: проведи пальцем — тайли приберуться з виділення"
+                    else -> "Проведи пальцем, щоб виділити тайли"
+                }
+                SelMode.PIXELS -> "Проведи пальцем, щоб виділити пікселі"
+                SelMode.WAND -> "Торкнись кольору — виділяться суміжні пікселі цього кольору"
+                SelMode.COLOR -> "Торкнись кольору — виділиться весь цей колір на полотні"
+            }
+            DraftTool.PASTE -> "Торкнись тайла — туди ляже вставка з буфера"
+            DraftTool.HAND -> "Тягни полотно одним пальцем • два пальці — масштаб"
+            else -> "Один палець — інструмент • два пальці — масштаб і зсув"
+        }
+    var showHint by remember { mutableStateOf(true) }
+    LaunchedEffect(vm.draftTool, vm.draftSelMode, vm.draftPasteMode, vm.draftSelAdd, vm.draftSelSub) {
+        showHint = true; kotlinx.coroutines.delay(3500); showHint = false
+    }
+    val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val hintOn = showHint || m.draftFloat != null
+    Row(Modifier.fillMaxSize()) {
+    Column(Modifier.weight(1f).fillMaxHeight()) {
         // --- інструменти ---
         Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             ScrollRow(center = true) {
@@ -421,51 +462,56 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
             }
         }
 
-        // --- кольори ---
-        ColorStrip(vm)
-        // рядок стану: розмір полотна і виділення; підказка інструмента — кілька секунд після вибору
-        val sel = m.draftSel
-        val status = buildString {
-            append(if (editor) "Блок ${dw}×${dh} тайлів" else "Полотно ${dw}×${dh} тайлів")
-            if (sel != null) {
-                append(" • Виділено ")
-                append(
-                    when {
-                        sel.mask != null && sel.tileAligned -> "${sel.count / 64} тайлів"
-                        sel.mask != null -> "${sel.count} пікселів"
-                        sel.tileAligned -> "${sel.w / 8}×${sel.h / 8} тайлів"
-                        else -> "${sel.w}×${sel.h} пікселів"
-                    },
-                )
-            }
-        }
-        val toolHint = if (m.draftFloat != null) "Тягни шматок пальцем • торкнись поза ним — закріпити"
-            else when (vm.draftTool) {
-                DraftTool.SELECT -> when (vm.draftSelMode) {
-                    SelMode.TILES -> when {
-                        vm.draftSelAdd -> "Додавання: проведи пальцем — тайли приєднаються до виділення"
-                        vm.draftSelSub -> "Віднімання: проведи пальцем — тайли приберуться з виділення"
-                        else -> "Проведи пальцем, щоб виділити тайли"
-                    }
-                    SelMode.PIXELS -> "Проведи пальцем, щоб виділити пікселі"
-                    SelMode.WAND -> "Торкнись кольору — виділяться суміжні пікселі цього кольору"
-                    SelMode.COLOR -> "Торкнись кольору — виділиться весь цей колір на полотні"
-                }
-                DraftTool.PASTE -> "Торкнись тайла — туди ляже вставка з буфера"
-                DraftTool.HAND -> "Тягни полотно одним пальцем • два пальці — масштаб"
-                else -> "Один палець — інструмент • два пальці — масштаб і зсув"
-            }
-        var showHint by remember { mutableStateOf(true) }
-        LaunchedEffect(vm.draftTool, vm.draftSelMode, vm.draftPasteMode, vm.draftSelAdd, vm.draftSelSub) {
-            showHint = true; kotlinx.coroutines.delay(3500); showHint = false
-        }
-        Text(
-            if (showHint || m.draftFloat != null) toolHint else status,
+        // --- кольори (у ландшафті — у колонці праворуч) ---
+        if (!landscape) ColorStrip(vm)
+        if (!landscape) Text(
+            if (hintOn) toolHint else status,
             fontSize = 12.sp,
-            color = if (showHint || m.draftFloat != null) Color(0xFF9AA3AD) else Color(0xFFB8E6F5),
+            color = if (hintOn) Color(0xFF9AA3AD) else Color(0xFFB8E6F5),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), maxLines = 1,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
+    }
+    // ландшафт: кольори і рядок стану — у вузькій колонці праворуч, полотно займає всю висоту
+    if (landscape) Column(
+        Modifier.width(200.dp).fillMaxHeight().background(Color(0xFF15181C)).padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ColorGrid(vm)
+        Text(status, fontSize = 12.sp, color = Color(0xFFB8E6F5))
+        if (hintOn) Text(toolHint, fontSize = 12.sp, color = Color(0xFF9AA3AD))
+    }
+    }
+}
+
+/** Кольори сіткою (для ландшафту). */
+@Composable
+fun ColorGrid(vm: AppVm) {
+    val f = vm.fmt
+    val pb = vm.palBase
+    val count = minOf(f.colors, 256)
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (f.bpp < 8) {
+            val maxRow = 256 / f.colors - 1
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("◀", fontSize = 18.sp, modifier = Modifier.clickable { vm.palRow = if (vm.palRow > 0) vm.palRow - 1 else maxRow }.padding(4.dp))
+                Text("Палітра ${vm.palRow}", fontSize = 12.sp)
+                Text("▶", fontSize = 18.sp, modifier = Modifier.clickable { vm.palRow = if (vm.palRow < maxRow) vm.palRow + 1 else 0 }.padding(4.dp))
+            }
+        }
+        val perRow = 8
+        val shown = minOf(count, 64)
+        for (r in 0 until (shown + perRow - 1) / perRow) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (k in 0 until perRow) {
+                val i = r * perRow + k
+                if (i < shown) Box(
+                    Modifier.size(20.dp).background(Color(vm.pal[(pb + i) and 0xFF]))
+                        .border(if (vm.color == i) 2.dp else 1.dp, if (vm.color == i) Accent else Color(0x44FFFFFF))
+                        .clickable { vm.color = i },
+                )
+            }
+        }
+        if (count > 64) ColorStrip(vm)
     }
 }
 

@@ -242,7 +242,11 @@ fun <T> Hits(items: List<T>, row: @Composable (T) -> Unit) {
  * steps — пари (підпис, на скільки байтів зсунутись).
  */
 @Composable
-fun OffsetBar(vm: AppVm, steps: List<Pair<String, Int>>, extra: @Composable RowScope.() -> Unit = {}) {
+fun OffsetBar(
+    vm: AppVm, steps: List<Pair<String, Int>>,
+    leading: (@Composable RowScope.() -> Unit)? = null,
+    extra: @Composable RowScope.() -> Unit = {},
+) {
     val b = vm.buf ?: return
     val idx = vm.stepIdx.coerceIn(0, steps.size - 1)
     val (stepName, step) = steps[idx]
@@ -252,6 +256,7 @@ fun OffsetBar(vm: AppVm, steps: List<Pair<String, Int>>, extra: @Composable RowS
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
         ) {
+            leading?.invoke(this)
             HexAddrField(vm.offset, "Адреса", Modifier.width(96.dp)) { vm.goto(it) }
             IconBtn(ua.tileroid.R.drawable.ic_sel_left, "Назад на $stepName", size = 40.dp) { vm.move(-step) }
             Dropdown("", steps.indices.toList(), idx, { steps[it].first }) { vm.stepIdx = it }

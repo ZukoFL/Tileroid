@@ -37,6 +37,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ua.tileroid.AppVm
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.fillMaxHeight
 import ua.tileroid.R
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +53,7 @@ import ua.tileroid.core.hex
 @Composable
 fun App(vm: AppVm) {
     val snack = remember { SnackbarHostState() }
+    val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     LaunchedEffect(vm.message) {
         vm.message?.let { snack.showSnackbar(it); vm.message = null }
     }
@@ -80,11 +85,18 @@ fun App(vm: AppVm) {
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                // у ландшафті панель нижча, а назва й файл — в один рядок
+                expandedHeight = if (landscape) 48.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
                 title = {
-                    Column {
+                    val mod = if (vm.rev >= 0 && vm.history.canUndo) " •" else ""
+                    if (landscape) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tileroid", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Accent)
+                        if (vm.rom != null) Text(
+                            "   " + vm.romName + mod, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFFB0B8C0),
+                        )
+                    } else Column {
                         Text("Tileroid", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Accent)
                         if (vm.rom != null) {
-                            val mod = if (vm.rev >= 0 && vm.history.canUndo) " •" else ""
                             Text(vm.romName + mod, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color(0xFFB0B8C0))
                         }
                     }
@@ -102,7 +114,7 @@ fun App(vm: AppVm) {
             )
         },
         bottomBar = {
-            if (vm.rom != null) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+            if (vm.rom != null && !landscape) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
                         selected = vm.tab == t,
@@ -114,7 +126,22 @@ fun App(vm: AppVm) {
             }
         },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
+        Row(Modifier.padding(pad).fillMaxSize()) {
+        // у ландшафті вкладки — вертикальною смугою ліворуч
+        if (landscape && vm.rom != null) NavigationRail(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+        ) {
+            Tab.entries.forEach { t ->
+                NavigationRailItem(
+                    selected = vm.tab == t,
+                    onClick = { vm.tab = t },
+                    icon = { Icon(painterResource(t.icon), contentDescription = t.title, modifier = Modifier.size(24.dp)) },
+                    label = { Text(t.title, fontSize = 11.sp) },
+                )
+            }
+        }
+        Column(Modifier.weight(1f).fillMaxHeight()) {
             vm.busy?.let { label ->
                 Row(
                     Modifier.fillMaxWidth().background(Color(0xFF223322)).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -147,6 +174,7 @@ fun App(vm: AppVm) {
                 Tab.PAL -> PaletteScreen(vm)
                 Tab.TOOLS -> ToolsScreen(vm)
             }
+        }
         }
     }
 }
