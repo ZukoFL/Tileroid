@@ -123,6 +123,17 @@ fun ScrollRow(center: Boolean = false, content: @Composable RowScope.() -> Unit)
     )
 }
 
+/** Ряд кнопок, що переноситься на новий рядок, якщо не вміщається (для вузьких карток). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun WrapRow(content: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) { content() }
+}
+
 @Composable
 fun Field(
     value: String, onValue: (String) -> Unit, label: String, modifier: Modifier = Modifier,

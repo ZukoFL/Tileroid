@@ -77,7 +77,7 @@ fun ToolsScreen(vm: AppVm) {
                 Text("${it.system} • ${it.title}", fontSize = 14.sp)
             }
             Text("Розмір: ${r.size} байтів (0x${hex(r.size)})" + if (r.extraSize > 0) " • дописано ${r.extraSize}" else "", fontSize = 13.sp)
-            ScrollRow {
+            WrapRow {
                 Btn("Зберегти", enabled = vm.canSaveInPlace) { vm.saveRom() }
                 Btn("Зберегти як…") { saveAs.launch(vm.romName) }
                 OBtn("Скасувати всі зміни") {
@@ -119,7 +119,7 @@ fun ToolsScreen(vm: AppVm) {
                     "(0x${hex(vm.offset)}), підбираючи найближчі кольори поточної палітри. Найкраще імпортувати картинку, " +
                     "яку ти перед цим експортував і відредагував.",
             )
-            ScrollRow {
+            WrapRow {
                 Btn("Експорт PNG") { pngOut.launch("tiles_${hex(vm.offset)}.png") }
                 Btn("Імпорт PNG") {
                     vm.confirm = Confirm("Імпортувати картинку?", "Тайли будуть записані поверх даних починаючи з 0x${hex(vm.offset)}, у форматі ${vm.fmt.title}. Скасувати можна кнопкою ↶.", "Обрати PNG") {
@@ -132,7 +132,7 @@ fun ToolsScreen(vm: AppVm) {
         // ---------- Патчі ----------
         Section("Патчі") {
             Hint("Патч містить лише твої зміни — ним зручно ділитися перекладом. IPS — для ROM до 16 МБ, BPS — для будь-яких (зокрема NDS).")
-            ScrollRow {
+            WrapRow {
                 Btn("Створити IPS") { mkIps.launch("$base.ips") }
                 Btn("Створити BPS") { mkBps.launch("$base.bps") }
                 OBtn("Накласти патч") { applyP.launch(arrayOf("*/*")) }

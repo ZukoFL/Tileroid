@@ -112,10 +112,12 @@ fun PaletteScreen(vm: AppVm) {
             fontSize = 12.sp, color = Color(0xFFB8E6F5), textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
-        Hint(
-            "  Торкнись кольору — малювати ним; утримуй — змінити колір. Рамкою виділено поточний ряд палітри.\n" +
-                "  Значки: завантажити з ROM, записати в ROM, відкрити файл (.pal JASC / CrystalTile2 / RIFF, .act, .gpl), зберегти .pal, стандартні палітри.",
-        )
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Hint(
+                "Торкнись кольору — малювати ним; утримуй — змінити колір. Рамкою виділено поточний ряд палітри.\n" +
+                    "Значки: завантажити з ROM, записати в ROM, відкрити файл (.pal JASC / CrystalTile2 / RIFF, .act, .gpl), зберегти .pal, стандартні палітри.",
+            )
+        }
     }
     if (landscape) {
         // ландшафт: квадратна сітка на всю висоту ліворуч, кнопки й підказки праворуч
