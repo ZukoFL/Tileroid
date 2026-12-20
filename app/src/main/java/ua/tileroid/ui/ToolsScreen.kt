@@ -17,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,7 +67,10 @@ fun ToolsScreen(vm: AppVm) {
     val tmOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { it?.let { u -> vm.exportPng(u, vm.tmImage) } }
     val pngIn = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importPng) }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // на широкому екрані (планшет, ландшафт) — дві колонки
+    val wide = maxWidth >= 600.dp
+    val leftCol: @Composable ColumnScope.() -> Unit = {
         // ---------- ROM ----------
         Section("ROM") {
             vm.info?.let {
@@ -102,6 +107,8 @@ fun ToolsScreen(vm: AppVm) {
         // ---------- Нотатник ----------
         Notebook(vm)
 
+    }
+    val rightCol: @Composable ColumnScope.() -> Unit = {
         // ---------- NDS ----------
         if (Nds.isNds(r)) NdsFiles(vm)
 
@@ -132,10 +139,20 @@ fun ToolsScreen(vm: AppVm) {
             }
         }
 
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        if (wide) Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), content = leftCol)
+            Column(Modifier.weight(1f), content = rightCol)
+        } else {
+            leftCol()
+            rightCol()
+        }
         Text(
             "Tileroid ${appVersion()} • зроблено для українського ромхакінгу",
             fontSize = 11.sp, color = Color(0xFF6B737C), modifier = Modifier.padding(16.dp),
         )
+    }
     }
 }
 

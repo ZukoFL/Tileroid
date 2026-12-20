@@ -6,6 +6,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import ua.tileroid.ui.App
 import ua.tileroid.ui.TileroidColors
 
@@ -18,7 +22,13 @@ class MainActivity : ComponentActivity() {
         // ROM можна відкрити й через «Відкрити за допомогою…» з файлового менеджера
         intent?.data?.let { if (savedInstanceState == null) vm.openRom(it) }
         setContent {
-            MaterialTheme(colorScheme = TileroidColors) { App(vm) }
+            // на планшеті (найкоротша сторона ≥ 600 dp) усе трохи більше: кнопки, значки, текст
+            val conf = LocalConfiguration.current
+            val base = LocalDensity.current
+            val scale = if (conf.smallestScreenWidthDp >= 600) 1.25f else 1f
+            CompositionLocalProvider(LocalDensity provides Density(base.density * scale, base.fontScale)) {
+                MaterialTheme(colorScheme = TileroidColors) { App(vm) }
+            }
         }
     }
 

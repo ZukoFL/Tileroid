@@ -29,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.getValue
@@ -543,7 +544,16 @@ fun ColorStrip(vm: AppVm) {
             Text("${vm.palRow}", fontSize = 12.sp)
             Text("▶", fontSize = 18.sp, modifier = Modifier.clickable { vm.palRow = if (vm.palRow < maxRow) vm.palRow + 1 else 0 }.padding(4.dp))
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
+        if (tablet && count <= 16) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // планшет: квадратики розтягуються на всю ширину
+            for (i in 0 until count) Box(
+                Modifier.weight(1f).height(36.dp)
+                    .background(Color(vm.pal[(pb + i) and 0xFF]))
+                    .border(if (vm.color == i) 3.dp else 1.dp, if (vm.color == i) Accent else Color(0x44FFFFFF))
+                    .clickable { vm.color = i },
+            )
+        } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             for (i in 0 until count) {
                 Box(
                     Modifier.size(if (count <= 16) 30.dp else 26.dp)
