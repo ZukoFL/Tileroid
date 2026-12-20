@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -473,7 +474,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                             colors = CardDefaults.cardColors(containerColor = Color(0xF0202429)),
                             shape = RoundedCornerShape(14.dp),
                         ) {
-                            Column(Modifier.padding(6.dp).width(IntrinsicSize.Max)) {
+                            Column(Modifier.width(IntrinsicSize.Max).verticalScroll(rememberScrollState()).padding(6.dp)) {
                                 // розмір пензля і дзеркало
                                 Row(
                                     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -520,7 +521,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                                 if (hasSub) sub = if (sub == t) null else t
                                                 else { vm.draftTool = t; toolsOpen = false; sub = null }
                                             }
-                                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            .padding(horizontal = 12.dp, vertical = 7.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         val tint = if (!enabled) Color(0xFF6B737C) else if (selected) Accent else Color.White
@@ -584,7 +585,12 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         )
                     }
                 }
-                if (top) { button(); if (toolsOpen) panels() } else { if (toolsOpen) panels(); button() }
+                // панель бере лише місце, що лишилося після кнопки (кнопка завжди повного розміру)
+                if (top) {
+                    button(); if (toolsOpen) Box(Modifier.weight(1f, fill = false)) { panels() }
+                } else {
+                    if (toolsOpen) Box(Modifier.weight(1f, fill = false)) { panels() }; button()
+                }
             }
         }
 
@@ -689,7 +695,7 @@ private fun SubPanel(items: List<SubItem>) {
         colors = CardDefaults.cardColors(containerColor = Color(0xF0202429)),
         shape = RoundedCornerShape(14.dp),
     ) {
-        Column(Modifier.padding(6.dp).width(178.dp)) {
+        Column(Modifier.width(178.dp).verticalScroll(rememberScrollState()).padding(6.dp)) {
             items.forEach { item ->
                 Row(
                     Modifier.fillMaxWidth()
