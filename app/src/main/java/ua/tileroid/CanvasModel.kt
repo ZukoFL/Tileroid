@@ -47,6 +47,20 @@ class CanvasModel(
         applyFloat(f)
     }
 
+    /**
+     * Кнопка «Вставити» на панелі виділення: шматок з буфера з'являється й рухається пальцем.
+     * Є виділення — у його лівий верхній кут, інакше — посередині видимої частини полотна.
+     */
+    fun pasteFloatHere() {
+        val c = vm.clip ?: run { vm.toast("Буфер порожній: спершу скопіюй щось"); return }
+        val s = draftSel
+        if (s != null && draftFloat == null) { draftPasteFloat(s.x, s.y); return }
+        val sc = draftScale.coerceAtLeast(0.01f)
+        val cx = ((lastW / 2f - draftPanX) / sc).toInt() - c.pw / 2
+        val cy = ((lastH / 2f - draftPanY) / sc).toInt() - c.ph / 2
+        draftPasteFloat(cx.coerceAtLeast(0), cy.coerceAtLeast(0))
+    }
+
     private fun clampFloatX(f: FloatPiece, x: Int) = x.coerceIn(0, maxOf(0, draft.pw - f.clip.pw))
     private fun clampFloatY(f: FloatPiece, y: Int) = y.coerceIn(0, maxOf(0, draft.ph - f.clip.ph))
 

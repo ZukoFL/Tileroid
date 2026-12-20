@@ -44,7 +44,6 @@ enum class DraftTool(val title: String, val icon: Int) {
     SHAPE("Фігури", R.drawable.ic_tool_shapes),
     REPLACE("Заміна кольору", R.drawable.ic_tool_replace),
     SELECT("Виділення", R.drawable.ic_tool_sel_tiles),
-    PASTE("Вставити", R.drawable.ic_tool_paste),
     HAND("Рука", R.drawable.ic_tool_hand),
 }
 

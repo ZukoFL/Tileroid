@@ -69,7 +69,6 @@ import ua.tileroid.SelMode
 import ua.tileroid.ShapeMode
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.offset
-import ua.tileroid.PasteMode
 import androidx.compose.foundation.layout.widthIn
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -127,14 +126,13 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                 SelMode.WAND -> "Торкнись кольору — виділяться суміжні пікселі цього кольору"
                 SelMode.COLOR -> "Торкнись кольору — виділиться весь цей колір на полотні"
             }
-            DraftTool.PASTE -> "Торкнись тайла — туди ляже вставка з буфера"
             DraftTool.SHAPE -> "Проведи пальцем від кута до кута — ${vm.draftShape.title.lowercase()} (${vm.draftShape.hint})"
             DraftTool.REPLACE -> "Торкнись пікселя — увесь його колір стане вибраним кольором"
             DraftTool.HAND -> "Тягни полотно одним пальцем • два пальці — масштаб"
             else -> "Один палець — інструмент • два пальці — масштаб і зсув"
         }
     var showHint by remember { mutableStateOf(true) }
-    LaunchedEffect(vm.draftTool, vm.draftSelMode, vm.draftPasteMode, vm.draftSelAdd, vm.draftSelSub) {
+    LaunchedEffect(vm.draftTool, vm.draftSelMode, vm.draftSelAdd, vm.draftSelSub) {
         showHint = true; kotlinx.coroutines.delay(3500); showHint = false
     }
     val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -189,14 +187,14 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                 sizeDialog = false
                 if (w != dw || h != dh) m.draftResize(w, h)
             }
-            m.draftSel?.let { s ->
+            // панель виділення: коли щось виділено або вибрано інструмент «Виділення» (щоб можна було вставити)
+            val s = m.draftSel
+            if (s != null || m.draftFloat != null || vm.draftTool == DraftTool.SELECT) {
                 Row(
                     Modifier.fillMaxWidth().background(Color(0xFF16303A)).padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val fl = m.draftFloat
-                    val step = if (fl != null) (if (fl.clip.tileAligned) 8 else 1)
-                    else if (vm.draftSelMode == SelMode.TILES && s.tileAligned) 8 else 1
                     ScrollRow(center = true) {
                         if (fl != null) IconBtn(R.drawable.ic_sel_done, "Готово", active = true) { m.commitFloat() }
                         // режим виділення: звичайне → додати → відняти → звичайне
@@ -211,11 +209,13 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                             }
                             if (vm.draftSelAdd || vm.draftSelSub) vm.draftTool = DraftTool.SELECT
                         }
-                        IconBtn(R.drawable.ic_sel_copy, "Копіювати") { m.draftCopy() }
-                        IconBtn(R.drawable.ic_sel_cut, "Вирізати") { m.draftCopy(cut = true) }
-                        IconBtn(R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF])) { m.draftFillSel() }
+                        IconBtn(R.drawable.ic_sel_copy, "Копіювати", enabled = s != null) { m.draftCopy() }
+                        IconBtn(R.drawable.ic_sel_cut, "Вирізати", enabled = s != null) { m.draftCopy(cut = true) }
+                        // вставка з буфера: шматок з'являється і його можна рухати пальцем
+                        IconBtn(R.drawable.ic_tool_paste, "Вставити", enabled = vm.clip != null) { m.pasteFloatHere() }
+                        IconBtn(R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", enabled = s != null, badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF])) { m.draftFillSel() }
                         IconMenuBtn(
-                            R.drawable.ic_sel_flip, "Віддзеркалити / повернути",
+                            R.drawable.ic_sel_flip, "Віддзеркалити / повернути", enabled = s != null,
                             listOf(
                                 MenuItem("Віддзеркалити по горизонталі", R.drawable.ic_sel_flip) { m.draftFlip(true) },
                                 MenuItem("Віддзеркалити по вертикалі", R.drawable.ic_sel_flip, rotate = 90f) { m.draftFlip(false) },
@@ -226,13 +226,13 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         // переміщення: вирізати й рухати або рухати копію; поки шматок рухається — кнопка закріплює його
                         if (fl != null) IconBtn(R.drawable.ic_tool_paste_move, "Закріпити", active = true) { m.commitFloat() }
                         else IconMenuBtn(
-                            R.drawable.ic_tool_paste_move, "Перемістити пальцем",
+                            R.drawable.ic_tool_paste_move, "Перемістити пальцем", enabled = s != null,
                             listOf(
                                 MenuItem("Вирізати й перемістити", R.drawable.ic_sel_cut) { m.liftSelection(copy = false) },
                                 MenuItem("Копіювати й перемістити", R.drawable.ic_sel_copy) { m.liftSelection(copy = true) },
                             ),
                         )
-                        IconBtn(R.drawable.ic_sel_deselect, "Зняти виділення") { m.commitFloat(); m.draftSel = null }
+                        IconBtn(R.drawable.ic_sel_deselect, "Зняти виділення", enabled = s != null) { m.commitFloat(); m.draftSel = null }
                     }
                 }
             }
@@ -390,7 +390,6 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                     vm.toast("Колір $from → ${vm.color}: замінено $n пікселів")
                                 }
                             }
-                            DraftTool.PASTE -> if (vm.draftPasteMode == PasteMode.MOVE) m.draftPasteFloat(sx, sy) else m.draftPaste(sx, sy)
                             DraftTool.SELECT -> if (!rectSel) m.draftSelectColor(sx, sy, mode == SelMode.WAND)
                             else -> {}
                         }
@@ -475,13 +474,6 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                         }
                                     },
                                 )
-                                DraftTool.PASTE -> SubPanel(
-                                    PasteMode.entries.map { md ->
-                                        SubItem(md.icon, md.title, md.hint, vm.draftTool == DraftTool.PASTE && vm.draftPasteMode == md) {
-                                            vm.draftPasteMode = md; vm.draftTool = DraftTool.PASTE; sub = null; toolsOpen = false
-                                        }
-                                    },
-                                )
                                 DraftTool.SHAPE -> SubPanel(
                                     ShapeMode.entries.map { md ->
                                         SubItem(md.icon, md.title, md.hint, vm.draftTool == DraftTool.SHAPE && vm.draftShape == md) {
@@ -533,8 +525,8 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                 }
                                 androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color(0x33FFFFFF))
                                 DraftTool.entries.forEach { t ->
-                                    val enabled = t != DraftTool.PASTE || vm.clip != null
-                                    val hasSub = t == DraftTool.SELECT || t == DraftTool.PASTE || t == DraftTool.SHAPE
+                                    val enabled = true
+                                    val hasSub = t == DraftTool.SELECT || t == DraftTool.SHAPE
                                     val selected = vm.draftTool == t || sub == t
                                     Row(
                                         Modifier.fillMaxWidth()
@@ -772,7 +764,6 @@ private fun SizeDialog(w0: Int, h0: Int, sizes: List<Int>, onDismiss: () -> Unit
 /** Значок інструмента з урахуванням вибраного підтипу. */
 private fun toolIcon(vm: AppVm, t: DraftTool): Int = when (t) {
     DraftTool.SELECT -> vm.draftSelMode.icon
-    DraftTool.PASTE -> vm.draftPasteMode.icon
     DraftTool.SHAPE -> vm.draftShape.icon
     else -> t.icon
 }
