@@ -98,7 +98,8 @@ class CanvasModel(
      * Робить виділене «плаваючим», щоб тягнути його пальцем.
      * copy = false — вирізати (на старому місці лишається колір 0), true — рухати копію, оригінал лишається.
      */
-    fun liftSelection(copy: Boolean = false) {
+    fun liftSelection(copy: Boolean = false, quiet: Boolean = false) {
+        liftCopy = copy
         commitFloat()
         val s = draftSel ?: return
         val piece = TileClip(s.w, s.h, draft.region(s.x, s.y, s.w, s.h), source, s.tileAligned, s.mask?.copyOf())
@@ -107,23 +108,26 @@ class CanvasModel(
         val f = FloatPiece(s.x, s.y, piece, draft.px.copyOf())
         draftFloat = f
         applyFloat(f)
-        vm.toast((if (copy) "Тягни копію" else "Тягни виділене") + " пальцем. Дотик в іншому місці — залишити шматок і поставити там ще одну копію. ✓ — готово")
+        if (!quiet) vm.toast((if (copy) "Тягни копію" else "Тягни виділене") + " пальцем. Дотик в іншому місці — закріпити й узяти шматок звідти. ✓ — готово")
     }
 
+    /** Чи останнє переміщення було «копіювати й перемістити» (щоб наступний шматок брався так само). */
+    private var liftCopy = false
+
     /**
-     * Штамп: поточний шматок лишається там, де стоїть, а нова копія з'являється
-     * центром у точці дотику (x, y) і далі «плаває». Кожен штамп — окремий крок «Скасувати».
+     * Дотик поза шматком: поточний шматок закріплюється, а під пальцем виділяється новий шматок
+     * такого самого розміру (по сітці тайлів, якщо шматок був тайловий) і стає «плаваючим».
      */
-    fun stampFloatAt(x: Int, y: Int) {
+    fun pickAnotherAt(x: Int, y: Int) {
         val f = draftFloat ?: return
         val c = f.clip
-        draft.snapshot()
-        val nf = FloatPiece(0, 0, c, draft.px.copyOf())
+        commitFloat()
         var nx = x - c.pw / 2; var ny = y - c.ph / 2
-        if (c.tileAligned) { nx = Math.floorDiv(nx + 4, 8) * 8; ny = Math.floorDiv(ny + 4, 8) * 8 }
-        nf.x = clampFloatX(nf, nx); nf.y = clampFloatY(nf, ny)
-        draftFloat = nf
-        applyFloat(nf)
+        if (c.tileAligned) { nx = Math.floorDiv(x, 8) * 8 - (c.pw / 8 / 2) * 8; ny = Math.floorDiv(y, 8) * 8 - (c.ph / 8 / 2) * 8 }
+        nx = nx.coerceIn(0, maxOf(0, draft.pw - c.pw)); ny = ny.coerceIn(0, maxOf(0, draft.ph - c.ph))
+        val w = minOf(c.pw, draft.pw - nx); val h = minOf(c.ph, draft.ph - ny)
+        draftSel = DraftSel(nx, ny, w, h)
+        liftSelection(liftCopy, quiet = true)
     }
 
     /** Закріплює плаваючий шматок на полотні. */
