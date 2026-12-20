@@ -90,7 +90,7 @@ fun ToolsScreen(vm: AppVm) {
         Section("Закладки") {
             var name by remember { mutableStateOf("") }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Field(name, { name = it }, "Назва (напр. шрифт)", Modifier.weight(1f))
+                Field(name, { name = it }, "Назва", Modifier.weight(1f))
                 Btn("+ 0x${hex(vm.offset)}") { vm.addBookmark(name); name = "" }
             }
             vm.bookmarks.forEach { bm ->
@@ -99,7 +99,7 @@ fun ToolsScreen(vm: AppVm) {
                         "${bm.name}  •  0x${hex(bm.off)}", fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).clickable { if (vm.lz != null) vm.closeLz(true); vm.goto(bm.off); vm.tab = Tab.TILES }.padding(6.dp),
                     )
-                    OBtn("✕") { vm.removeBookmark(bm) }
+                    IconBtn(R.drawable.ic_trash, "Видалити закладку") { vm.removeBookmark(bm) }
                 }
             }
         }
@@ -172,7 +172,7 @@ private fun Notebook(vm: AppVm) {
     Section("Нотатник") {
         Hint("Тут зберігаються твої чернетки. Збережи поточну чернетку під назвою, а потім відкривай її будь-коли — навіть після закриття програми.")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Field(name, { name = it }, "Назва (напр. напис меню)", Modifier.weight(1f))
+            Field(name, { name = it }, "Назва", Modifier.weight(1f))
             Btn("Зберегти") { vm.saveNote(name); name = "" }
         }
         if (vm.notes.isEmpty()) Hint("Поки порожньо.")
@@ -180,28 +180,36 @@ private fun Notebook(vm: AppVm) {
             val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, note, vm.pal, vm.palBase) {
                 value = withContext(Dispatchers.IO) { vm.noteBitmap(note)?.asImageBitmap() }
             }
-            Row(
+            Column(
                 Modifier.fillMaxWidth().background(Color(0xFF15181C)).padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(Modifier.size(56.dp).background(Color.Black), contentAlignment = Alignment.Center) {
-                    bmp?.let {
-                        Image(it, null, filterQuality = FilterQuality.None, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                // мініатюра + назва й опис на всю ширину, значки — рядком нижче (влазить і у вузьку колонку)
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.openNote(note) },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(Modifier.size(52.dp).background(Color.Black), contentAlignment = Alignment.Center) {
+                        bmp?.let {
+                            Image(it, null, filterQuality = FilterQuality.None, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(note.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${note.w}×${note.h} тайлів • " + java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(note.id)),
+                            fontSize = 11.sp, color = Color(0xFF9AA3AD), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-                Column(Modifier.weight(1f).clickable { vm.openNote(note) }) {
-                    Text(note.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${note.w}×${note.h} тайлів • " + java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(note.id)),
-                        fontSize = 11.sp, color = Color(0xFF9AA3AD),
-                    )
-                }
-                IconBtn(R.drawable.ic_sel_edit, "Перейменувати") { renaming = note; newName = note.name }
-                IconBtn(R.drawable.ic_bar_save, "Оновити поточною чернеткою") {
-                    vm.confirm = Confirm("Оновити запис?", "«${note.name}» буде замінено поточною чернеткою.", "Оновити") { vm.updateNote(note) }
-                }
-                IconBtn(R.drawable.ic_trash, "Видалити") {
-                    vm.confirm = Confirm("Видалити запис?", "«${note.name}» буде видалено з нотатника назавжди.", "Видалити") { vm.deleteNote(note) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    IconBtn(R.drawable.ic_sel_edit, "Перейменувати") { renaming = note; newName = note.name }
+                    IconBtn(R.drawable.ic_bar_save, "Оновити поточною чернеткою") {
+                        vm.confirm = Confirm("Оновити запис?", "«${note.name}» буде замінено поточною чернеткою.", "Оновити") { vm.updateNote(note) }
+                    }
+                    IconBtn(R.drawable.ic_trash, "Видалити") {
+                        vm.confirm = Confirm("Видалити запис?", "«${note.name}» буде видалено з нотатника назавжди.", "Видалити") { vm.deleteNote(note) }
+                    }
                 }
             }
         }
