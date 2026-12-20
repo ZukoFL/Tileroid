@@ -19,6 +19,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.draw.clipToBounds
@@ -111,69 +118,107 @@ fun TilesScreen(vm: AppVm) {
             val wPx = with(density) { maxWidth.toPx() }
             val hPx = with(density) { maxHeight.toPx() }
             val cols = vm.cols
-            // тайли — на всю ширину, але не більші, ніж треба, щоб по висоті влазило щонайменше 8 рядів
-            val tilePx = maxOf(1, minOf(wPx / cols, hPx / 8f).toInt())
+            // базовий розмір: тайли на всю ширину, але щоб по висоті влазило щонайменше 8 рядів; далі — масштаб щипком
+            val baseTile = maxOf(1f, minOf(wPx / cols, hPx / 8f))
+            val tilePx = maxOf(1, (baseTile * vm.tileZoom).toInt())
             val rows = maxOf(1, (hPx / tilePx).toInt())
+            val gridW = cols * tilePx
+            val maxPan = maxOf(0f, (gridW - wPx))
+            val panX = vm.tilePanX.coerceIn(0f, maxPan)
             SideEffect { vm.viewRows = rows }
             val img = remember(vm.rev, vm.offset, vm.fmtId, cols, rows, vm.pal, vm.palRow, buf) {
                 val px = TileRender.render(buf, vm.offset, f, cols, rows, vm.pal, vm.palRow)
                 val w = cols * 8; val h = rows * 8
                 Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, w, 0, 0, w, h) }.asImageBitmap()
             }
-            val dw = with(density) { (cols * tilePx).toDp() }
+            val dw = with(density) { minOf(gridW.toFloat(), wPx).toDp() }
             val dh = with(density) { (rows * tilePx).toDp() }
             Canvas(
                 Modifier.size(dw, dh)
-                    .pointerInput(cols, rows, tilePx, vm.fmtId, vm.selMode, vm.pasteMode) {
-                        detectTapGestures(
-                            onTap = { p ->
-                                val tx = (p.x / tilePx).toInt().coerceIn(0, cols - 1)
-                                val ty = (p.y / tilePx).toInt().coerceIn(0, rows - 1)
-                                when {
-                                    vm.pasteMode -> vm.pasteAt(tx, ty)
-                                    vm.selMode -> vm.selectRect(tx, ty, tx, ty)
-                                    else -> vm.cursor = vm.offset + (ty * cols + tx) * bpt
-                                }
-                            },
-                            onLongPress = { p ->
-                                val tx = (p.x / tilePx).toInt().coerceIn(0, cols - 1)
-                                val ty = (p.y / tilePx).toInt().coerceIn(0, rows - 1)
-                                if (!vm.pasteMode) vm.openEditor(tx, ty)
-                            },
+                    .pointerInput(cols, rows, tilePx, panX, vm.fmtId, vm.selMode, vm.pasteMode) {
+                        fun cell(o: Offset) = Pair(
+                            ((o.x + panX) / tilePx).toInt().coerceIn(0, cols - 1),
+                            (o.y / tilePx).toInt().coerceIn(0, rows - 1),
                         )
-                    }
-                    .pointerInput(cols, rows, tilePx, vm.fmtId, vm.selMode) {
-                        if (vm.selMode) {
-                            // у режимі виділення палець малює прямокутник
-                            var ax = 0; var ay = 0
-                            fun cell(o: Offset) = Pair(
-                                (o.x / tilePx).toInt().coerceIn(0, cols - 1),
-                                (o.y / tilePx).toInt().coerceIn(0, rows - 1),
-                            )
-                            detectDragGestures(
-                                onDragStart = { p -> val (x, y) = cell(p); ax = x; ay = y; vm.selectRect(x, y, x, y) },
-                            ) { ch, _ ->
-                                ch.consume()
-                                val (x, y) = cell(ch.position)
-                                vm.selectRect(ax, ay, x, y)
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            val (sx, sy) = cell(down.position)
+                            // чекаємо: відпустив (дотик), рушив, другий палець або минув час утримання
+                            val first = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                var res = -1
+                                while (res < 0) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.first()
+                                    res = when {
+                                        ev.changes.count { it.pressed } >= 2 -> 2
+                                        !ch.pressed -> 0
+                                        (ch.position - down.position).getDistance() > viewConfiguration.touchSlop -> 1
+                                        else -> -1
+                                    }
+                                }
+                                res
                             }
-                        } else {
-                            var acc = 0f
-                            detectVerticalDragGestures(onDragStart = { acc = 0f }) { ch, dy ->
-                                ch.consume()
-                                acc += dy
-                                while (acc <= -tilePx) { acc += tilePx; vm.move(cols * bpt) }
-                                while (acc >= tilePx) { acc -= tilePx; vm.move(-cols * bpt) }
+                            when (first) {
+                                null -> {
+                                    // утримання — редактор тайлів
+                                    if (!vm.pasteMode) vm.openEditor(sx, sy)
+                                    do { val ev = awaitPointerEvent(); ev.changes.forEach { it.consume() } } while (ev.changes.any { it.pressed })
+                                }
+                                0 -> when {
+                                    // дотик
+                                    vm.pasteMode -> vm.pasteAt(sx, sy)
+                                    vm.selMode -> { vm.tileSelGestureStart(); vm.selectRect(sx, sy, sx, sy) }
+                                    else -> vm.cursor = vm.offset + (sy * cols + sx) * bpt
+                                }
+                                else -> {
+                                    // рух одним пальцем: виділення або гортання; два пальці — масштаб і зсув убік
+                                    var transform = first == 2
+                                    var acc = 0f
+                                    var lastY = down.position.y
+                                    if (!transform && vm.selMode) { vm.tileSelGestureStart(); vm.selectRect(sx, sy, sx, sy) }
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val pressed = ev.changes.filter { it.pressed }
+                                        if (pressed.isEmpty()) break
+                                        ev.changes.forEach { it.consume() }
+                                        if (pressed.size >= 2) {
+                                            transform = true
+                                            val zoom = ev.calculateZoom(); val pan = ev.calculatePan(); val c = ev.calculateCentroid()
+                                            val oldTile = baseTile * vm.tileZoom
+                                            val nz = (vm.tileZoom * zoom).coerceIn(1f, 8f)
+                                            val k = (baseTile * nz) / oldTile
+                                            vm.tileZoom = nz
+                                            val newMax = maxOf(0f, cols * baseTile * nz - wPx)
+                                            vm.tilePanX = ((vm.tilePanX + c.x) * k - c.x - pan.x).coerceIn(0f, newMax)
+                                            continue
+                                        }
+                                        if (transform) continue
+                                        val ch = pressed[0]
+                                        if (vm.selMode) {
+                                            val (x, y) = cell(ch.position)
+                                            vm.selectRect(sx, sy, x, y)
+                                        } else {
+                                            acc += ch.position.y - lastY; lastY = ch.position.y
+                                            while (acc <= -tilePx) { acc += tilePx; vm.move(cols * bpt) }
+                                            while (acc >= tilePx) { acc -= tilePx; vm.move(-cols * bpt) }
+                                        }
+                                    }
+                                }
                             }
                         }
                     },
             ) {
+                val ox = -panX
                 drawImage(
-                    img, dstSize = IntSize(cols * tilePx, rows * tilePx), filterQuality = FilterQuality.None,
+                    img, dstOffset = IntOffset(ox.roundToInt(), 0),
+                    dstSize = IntSize(gridW, rows * tilePx), filterQuality = FilterQuality.None,
                 )
                 if (vm.grid) {
                     val c = Color(0xB3FF2A2A)
-                    for (x in 1 until cols) drawLine(c, Offset(x * tilePx.toFloat(), 0f), Offset(x * tilePx.toFloat(), size.height))
+                    for (x in 1 until cols) {
+                        val X = ox + x * tilePx
+                        if (X in 0f..size.width) drawLine(c, Offset(X, 0f), Offset(X, size.height))
+                    }
                     for (y in 1 until rows) drawLine(c, Offset(0f, y * tilePx.toFloat()), Offset(size.width, y * tilePx.toFloat()))
                 }
                 // курсор (виділений тайл)
@@ -181,20 +226,24 @@ fun TilesScreen(vm: AppVm) {
                 if (rel >= 0 && rel < cols * rows * bpt) {
                     val t = rel / bpt
                     drawRect(
-                        Color(0xFFFFD54F), topLeft = Offset((t % cols) * tilePx.toFloat(), (t / cols) * tilePx.toFloat()),
+                        Color(0xFFFFD54F), topLeft = Offset(ox + (t % cols) * tilePx, (t / cols) * tilePx.toFloat()),
                         size = Size(tilePx.toFloat(), tilePx.toFloat()), style = Stroke(2f),
                     )
                 }
-                // виділення
+                // виділення: кожен вибраний тайл підсвічено, навколо — рамка
                 vm.activeSel?.let { sl ->
                     val r = sl.origin - vm.offset
                     if (r % bpt == 0) {
                         val t0 = r / bpt
                         val x0 = Math.floorMod(t0, cols); val y0 = Math.floorDiv(t0, cols)
-                        val tl = Offset(x0 * tilePx.toFloat(), y0 * tilePx.toFloat())
+                        val tl = Offset(ox + x0 * tilePx, y0 * tilePx.toFloat())
                         val sz = Size(sl.w * tilePx.toFloat(), sl.h * tilePx.toFloat())
-                        drawRect(Color(0x3340C4FF), topLeft = tl, size = sz)
-                        drawRect(Color(0xFF40C4FF), topLeft = tl, size = sz, style = Stroke(3f))
+                        if (sl.mask == null) drawRect(Color(0x3340C4FF), topLeft = tl, size = sz)
+                        else for (j in 0 until sl.h) for (i in 0 until sl.w) if (sl.has(i, j)) drawRect(
+                            Color(0x5540C4FF), topLeft = Offset(tl.x + i * tilePx, tl.y + j * tilePx),
+                            size = Size(tilePx.toFloat(), tilePx.toFloat()),
+                        )
+                        drawRect(Color(0xFF40C4FF), topLeft = tl, size = sz, style = Stroke(if (sl.mask == null) 3f else 1.5f))
                     }
                 }
             }
@@ -224,7 +273,11 @@ private fun SelectionBar(vm: AppVm, onPng: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(Color(0xFF16303A)).padding(horizontal = 8.dp, vertical = 4.dp)) {
         Text(
             buildString {
-                append(if (s != null) "Виділено ${s.w}×${s.h} з 0x${hex(s.origin)}" else "Нічого не виділено")
+                append(
+                    if (s == null) "Нічого не виділено"
+                    else if (s.mask != null) "Виділено ${s.count} тайлів"
+                    else "Виділено ${s.w}×${s.h} з 0x${hex(s.origin)}",
+                )
                 if (c != null) append(" • у буфері ${c.w}×${c.h}")
                 if (vm.pasteMode) append(" • торкнись місця для вставки")
             },
@@ -232,9 +285,24 @@ private fun SelectionBar(vm: AppVm, onPng: () -> Unit) {
             modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         ScrollRow(center = true) {
+            // режим виділення: звичайне → додати → відняти
+            IconBtn(
+                when { vm.tileSelAdd -> R.drawable.ic_sel_add; vm.tileSelSub -> R.drawable.ic_sel_sub; else -> R.drawable.ic_tool_sel_tiles },
+                "Режим виділення", active = vm.tileSelAdd || vm.tileSelSub,
+            ) {
+                when {
+                    vm.tileSelAdd -> { vm.tileSelAdd = false; vm.tileSelSub = true; vm.toast("Віднімання: нові виділення вирізаються з наявного") }
+                    vm.tileSelSub -> { vm.tileSelSub = false; vm.toast("Звичайне виділення") }
+                    else -> { vm.tileSelAdd = true; vm.toast("Додавання: нові виділення приєднуються до наявного") }
+                }
+            }
             IconBtn(R.drawable.ic_sel_copy, "Копіювати", enabled = s != null) { vm.copySel() }
             IconBtn(R.drawable.ic_sel_cut, "Вирізати", enabled = s != null) { vm.copySel(cut = true) }
-            IconBtn(R.drawable.ic_sel_paste, "Вставити", enabled = c != null, active = vm.pasteMode) { vm.pasteMode = !vm.pasteMode }
+            // вставити: якщо щось виділено — одразу в лівий верхній тайл виділення, інакше — торкнись місця
+            IconBtn(R.drawable.ic_sel_paste, "Вставити", enabled = c != null, active = vm.pasteMode) {
+                if (vm.pasteMode) vm.pasteMode = false
+                else if (!vm.pasteToSelection()) vm.pasteMode = true
+            }
             IconBtn(R.drawable.ic_sel_edit, "Редагувати", enabled = s != null) { vm.editSel() }
             IconMenuBtn(
                 R.drawable.ic_sel_flip, "Віддзеркалити / повернути", enabled = s != null,
@@ -245,14 +313,11 @@ private fun SelectionBar(vm: AppVm, onPng: () -> Unit) {
                     MenuItem("Повернути на 90° вліво", R.drawable.ic_rot_ccw) { vm.rotateSel(false) },
                 ),
             )
-            IconBtn(
-                R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", enabled = s != null,
-                badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF]),
-            ) { vm.clearSel() }
             // рідші дії — у меню «⋯», щоб панель вміщалась на телефоні
             IconMenuBtn(
                 R.drawable.ic_more, "Ще",
                 listOf(
+                    MenuItem("Залити кольором ${vm.color}", R.drawable.ic_sel_fill, enabled = s != null) { vm.clearSel() },
                     MenuItem("Виділити все на екрані", R.drawable.ic_sel_all) { vm.selectAllVisible() },
                     MenuItem("Зберегти PNG", R.drawable.ic_sel_png, enabled = s != null || c != null) { onPng() },
                     MenuItem("Зняти виділення", R.drawable.ic_sel_deselect, enabled = s != null) { vm.sel = null; vm.pasteMode = false },

@@ -87,8 +87,14 @@ data class DraftSel(
 /** Блок тайлів для редактора: bw×bh тайлів, лівий верхній — (tx, ty) у сітці з cols стовпців від base. */
 data class EditorTarget(val base: Int, val tx: Int, val ty: Int, val cols: Int, val bw: Int, val bh: Int)
 
-/** Виділений прямокутник тайлів: origin — адреса лівого верхнього тайла. */
-data class TileSel(val origin: Int, val w: Int, val h: Int, val cols: Int)
+/**
+ * Виділені тайли: origin — адреса лівого верхнього тайла рамки w×h;
+ * mask (w×h) — які тайли рамки вибрані (null — усі), для додавання й віднімання виділення.
+ */
+data class TileSel(val origin: Int, val w: Int, val h: Int, val cols: Int, val mask: BooleanArray? = null) {
+    fun has(i: Int, j: Int): Boolean = mask?.get(j * w + i) ?: true
+    val count: Int get() = mask?.count { it } ?: (w * h)
+}
 
 /**
  * Буфер обміну: шматок картинки pw×ph пікселів (номери кольорів), тож вставляється
@@ -167,6 +173,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var cols by mutableIntStateOf(16)
     var viewRows by mutableIntStateOf(16)
     var block by mutableIntStateOf(1)
+    /** Масштаб сітки тайлів (1 — тайли на всю ширину) і зсув вигляду вбік у пікселях екрана. */
+    var tileZoom by mutableFloatStateOf(1f)
+    var tilePanX by mutableFloatStateOf(0f)
     var grid by mutableStateOf(false)
 
     // ---------- палітра і малювання ----------
@@ -451,12 +460,63 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     /** Виділення, дійсне для поточної ширини ряду (якщо ширину змінили — його не видно). */
     val activeSel: TileSel? get() = sel?.takeIf { it.cols == cols }
 
+    /** Режими виділення на вкладці «Тайли»: додати до наявного / відняти від наявного. */
+    var tileSelAdd by mutableStateOf(false)
+    var tileSelSub by mutableStateOf(false)
+    private var tileSelBase: TileSel? = null
+
+    /** Початок жесту виділення: запам'ятати, до чого додавати чи від чого віднімати. */
+    fun tileSelGestureStart() { tileSelBase = if (tileSelAdd || tileSelSub) activeSel else null }
+
     fun selectRect(ax: Int, ay: Int, bx: Int, by: Int) {
         val x0 = minOf(ax, bx); val x1 = maxOf(ax, bx); val y0 = minOf(ay, by); val y1 = maxOf(ay, by)
-        sel = TileSel(offset + (y0 * cols + x0) * fmt.bytesPerTile, x1 - x0 + 1, y1 - y0 + 1, cols)
+        val n = TileSel(offset + (y0 * cols + x0) * fmt.bytesPerTile, x1 - x0 + 1, y1 - y0 + 1, cols)
+        val b = tileSelBase
+        sel = when {
+            b == null -> n
+            tileSelSub -> tileCombine(b, n, add = false)
+            else -> tileCombine(b, n, add = true) ?: n
+        }
     }
 
-    fun selectAllVisible() { selectRect(0, 0, cols - 1, viewRows - 1) }
+    /** Колонка й рядок лівого верхнього тайла виділення відносно поточного вигляду (null — не по сітці). */
+    private fun selCell(s: TileSel): Pair<Int, Int>? {
+        val r = s.origin - offset
+        if (r % fmt.bytesPerTile != 0) return null
+        val t = r / fmt.bytesPerTile
+        return Pair(Math.floorMod(t, cols), Math.floorDiv(t, cols))
+    }
+
+    /** Об'єднання (add) або різниця (a без b) двох виділень тайлів. */
+    private fun tileCombine(a: TileSel, b: TileSel, add: Boolean): TileSel? {
+        val ca = selCell(a) ?: return b
+        val cb = selCell(b) ?: return b
+        if (add) {
+            val x0 = minOf(ca.first, cb.first); val y0 = minOf(ca.second, cb.second)
+            val x1 = maxOf(ca.first + a.w, cb.first + b.w); val y1 = maxOf(ca.second + a.h, cb.second + b.h)
+            val w = x1 - x0; val h = y1 - y0
+            val m = BooleanArray(w * h)
+            for (s in listOf(a to ca, b to cb)) for (j in 0 until s.first.h) for (i in 0 until s.first.w)
+                if (s.first.has(i, j)) m[(s.second.second - y0 + j) * w + (s.second.first - x0 + i)] = true
+            return TileSel(offset + (y0 * cols + x0) * fmt.bytesPerTile, w, h, cols, m)
+        }
+        val m = BooleanArray(a.w * a.h) { a.has(it % a.w, it / a.w) }
+        for (j in 0 until b.h) for (i in 0 until b.w) {
+            val x = cb.first + i - ca.first; val y = cb.second + j - ca.second
+            if (b.has(i, j) && x in 0 until a.w && y in 0 until a.h) m[y * a.w + x] = false
+        }
+        var x0 = a.w; var y0 = a.h; var x1 = -1; var y1 = -1
+        for (k in m.indices) if (m[k]) {
+            val x = k % a.w; val y = k / a.w
+            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+        }
+        if (x1 < 0) return null
+        val w = x1 - x0 + 1; val h = y1 - y0 + 1
+        val nm = BooleanArray(w * h) { m[(y0 + it / w) * a.w + x0 + it % w] }
+        return TileSel(offset + ((ca.second + y0) * cols + ca.first + x0) * fmt.bytesPerTile, w, h, cols, nm)
+    }
+
+    fun selectAllVisible() { tileSelBase = null; selectRect(0, 0, cols - 1, viewRows - 1) }
 
     private fun selTileOff(s: TileSel, i: Int, j: Int) = s.origin + (j * s.cols + i) * fmt.bytesPerTile
 
@@ -472,7 +532,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     }
 
     /** Записує тайли в прямокутник одним кроком історії (одне «Скасувати»). */
-    private fun writeTiles(s: TileSel, tiles: List<IntArray>) {
+    private fun writeTiles(s: TileSel, tiles: List<IntArray>, only: BooleanArray? = null) {
         val b = buf ?: return
         val f = fmt; val bpt = f.bytesPerTile
         val start = s.origin.coerceIn(0, b.size)
@@ -482,6 +542,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val nw = old.copyOf()
         val mask = f.colors - 1
         for (j in 0 until s.h) for (i in 0 until s.w) {
+            if (only != null && !only[j * s.w + i]) continue
             val o = selTileOff(s, i, j) - start
             if (o < 0 || o + bpt > nw.size) continue
             val px = tiles[j * s.w + i]
@@ -494,14 +555,26 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     fun copySel(cut: Boolean = false) {
         val s = activeSel ?: run { toast("Спершу виділи тайли"); return }
-        clip = TileClip.fromTiles(s.w, s.h, readSel(s), fmt.title)
-        if (cut) writeTiles(s, List(s.w * s.h) { IntArray(64) })
+        val base = TileClip.fromTiles(s.w, s.h, readSel(s), fmt.title)
+        clip = if (s.mask == null) base else TileClip(
+            base.pw, base.ph, base.px, fmt.title, true,
+            BooleanArray(base.pw * base.ph) { s.has((it % base.pw) / 8, (it / base.pw) / 8) },
+        )
+        if (cut) writeTiles(s, List(s.w * s.h) { IntArray(64) }, s.mask)
         toast((if (cut) "Вирізано" else "Скопійовано") + " ${s.w}×${s.h} тайлів. Натисни «Вставити» і торкнись місця")
     }
 
     fun clearSel() {
         val s = activeSel ?: return
-        writeTiles(s, List(s.w * s.h) { IntArray(64) { color } })
+        writeTiles(s, List(s.w * s.h) { IntArray(64) { color } }, s.mask)
+    }
+
+    /** «Вставити»: якщо щось виділено — вставити буфер одразу в лівий верхній тайл виділення. */
+    fun pasteToSelection(): Boolean {
+        val s = activeSel ?: return false
+        val c = selCell(s) ?: return false
+        pasteAt(c.first, c.second)
+        return true
     }
 
     fun pasteAt(tx: Int, ty: Int) {
@@ -529,14 +602,20 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val s = activeSel ?: return
         val src = readSel(s)
         val out = ArrayList<IntArray>()
+        val nm = BooleanArray(s.w * s.h)
         for (j in 0 until s.h) for (i in 0 until s.w) {
-            val t = if (horizontal) src[j * s.w + (s.w - 1 - i)] else src[(s.h - 1 - j) * s.w + i]
-            out.add(IntArray(64) { k ->
+            val si = if (horizontal) s.w - 1 - i else i
+            val sj = if (horizontal) j else s.h - 1 - j
+            nm[j * s.w + i] = s.has(si, sj)
+            val t = src[sj * s.w + si]
+            out.add(if (!s.has(si, sj)) IntArray(64) else IntArray(64) { k ->
                 val x = k % 8; val y = k / 8
                 if (horizontal) t[y * 8 + 7 - x] else t[(7 - y) * 8 + x]
             })
         }
-        writeTiles(s, out)
+        // пишемо туди, де тайли були або стали; звільнені місця — колір 0
+        writeTiles(s, out, if (s.mask == null) null else BooleanArray(s.w * s.h) { s.mask[it] || nm[it] })
+        if (s.mask != null) sel = s.copy(mask = nm)
     }
 
     /** Поворот виділених тайлів ROM на 90° (лише квадратне виділення: інакше не влізе в те саме місце). */
@@ -546,14 +625,19 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val n = s.w
         val src = readSel(s)
         val out = ArrayList<IntArray>()
+        val nm = BooleanArray(n * n)
         for (j in 0 until n) for (i in 0 until n) {
-            val t = if (clockwise) src[(n - 1 - i) * n + j] else src[i * n + (n - 1 - j)]
-            out.add(IntArray(64) { k ->
+            val si = if (clockwise) j else n - 1 - j
+            val sj = if (clockwise) n - 1 - i else i
+            nm[j * n + i] = s.has(si, sj)
+            val t = src[sj * n + si]
+            out.add(if (!s.has(si, sj)) IntArray(64) else IntArray(64) { k ->
                 val x = k % 8; val y = k / 8
                 if (clockwise) t[(7 - x) * 8 + y] else t[x * 8 + (7 - y)]
             })
         }
-        writeTiles(s, out)
+        writeTiles(s, out, if (s.mask == null) null else BooleanArray(n * n) { s.mask[it] || nm[it] })
+        if (s.mask != null) sel = s.copy(mask = nm)
     }
 
     fun editSel() {
