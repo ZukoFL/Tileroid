@@ -31,7 +31,7 @@ enum class Tab(val title: String, val icon: Int) {
     TILES("Тайли", R.drawable.ic_tab_tiles),
     DRAFT("Чернетка", R.drawable.ic_tab_draft),
     PAL("Палітра", R.drawable.ic_tab_pal),
-    TOOLS("Інстр.", R.drawable.ic_tab_tools),
+    TOOLS("Інше", R.drawable.ic_more),
 }
 
 enum class Tool(val title: String) { PEN("Олівець"), FILL("Заливка"), PICK("Піпетка") }
