@@ -131,15 +131,23 @@ fun TilesScreen(vm: AppVm) {
                 val w = cols * 8; val h = rows * 8
                 Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { setPixels(px, 0, w, 0, 0, w, h) }.asImageBitmap()
             }
-            val dw = with(density) { minOf(gridW.toFloat(), wPx).toDp() }
-            val dh = with(density) { (rows * tilePx).toDp() }
+            // полотно завжди на весь простір, щоб координати пальців не «стрибали» під час масштабу
+            fun tileNow() = maxOf(1, (baseTile * vm.tileZoom).toInt())
+            fun originX(): Float {
+                val gw = cols * tileNow()
+                return if (gw <= wPx) (wPx - gw) / 2f else -vm.tilePanX.coerceIn(0f, gw - wPx)
+            }
             Canvas(
-                Modifier.size(dw, dh)
-                    .pointerInput(cols, rows, tilePx, panX, vm.fmtId, vm.selMode, vm.pasteMode) {
-                        fun cell(o: Offset) = Pair(
-                            ((o.x + panX) / tilePx).toInt().coerceIn(0, cols - 1),
-                            (o.y / tilePx).toInt().coerceIn(0, rows - 1),
-                        )
+                Modifier.fillMaxSize()
+                    // ключі — лише те, що міняє сенс жесту; масштаб і зсув читаються наживо, тож жест не обривається
+                    .pointerInput(cols, baseTile, wPx, vm.fmtId, vm.selMode, vm.pasteMode) {
+                        fun cell(o: Offset): Pair<Int, Int> {
+                            val tp = tileNow()
+                            return Pair(
+                                ((o.x - originX()) / tp).toInt().coerceIn(0, cols - 1),
+                                (o.y / tp).toInt().coerceIn(0, maxOf(0, vm.viewRows - 1)),
+                            )
+                        }
                         awaitEachGesture {
                             val down = awaitFirstDown()
                             val (sx, sy) = cell(down.position)
@@ -175,6 +183,7 @@ fun TilesScreen(vm: AppVm) {
                                     var transform = first == 2
                                     var acc = 0f
                                     var lastY = down.position.y
+                                    var accPan = 0f
                                     if (!transform && vm.selMode) { vm.tileSelGestureStart(); vm.selectRect(sx, sy, sx, sy) }
                                     while (true) {
                                         val ev = awaitPointerEvent()
@@ -189,7 +198,13 @@ fun TilesScreen(vm: AppVm) {
                                             val k = (baseTile * nz) / oldTile
                                             vm.tileZoom = nz
                                             val newMax = maxOf(0f, cols * baseTile * nz - wPx)
-                                            vm.tilePanX = ((vm.tilePanX + c.x) * k - c.x - pan.x).coerceIn(0f, newMax)
+                                            val curX = if (cols * oldTile <= wPx) 0f else vm.tilePanX
+                                            vm.tilePanX = ((curX + c.x) * k - c.x - pan.x).coerceIn(0f, newMax)
+                                            // два пальці вгору-вниз — гортання рядів
+                                            val tp = tileNow()
+                                            accPan += pan.y
+                                            while (accPan <= -tp) { accPan += tp; vm.move(cols * bpt) }
+                                            while (accPan >= tp) { accPan -= tp; vm.move(-cols * bpt) }
                                             continue
                                         }
                                         if (transform) continue
@@ -199,8 +214,9 @@ fun TilesScreen(vm: AppVm) {
                                             vm.selectRect(sx, sy, x, y)
                                         } else {
                                             acc += ch.position.y - lastY; lastY = ch.position.y
-                                            while (acc <= -tilePx) { acc += tilePx; vm.move(cols * bpt) }
-                                            while (acc >= tilePx) { acc -= tilePx; vm.move(-cols * bpt) }
+                                            val tp = tileNow()
+                                            while (acc <= -tp) { acc += tp; vm.move(cols * bpt) }
+                                            while (acc >= tp) { acc -= tp; vm.move(-cols * bpt) }
                                         }
                                     }
                                 }
@@ -208,7 +224,7 @@ fun TilesScreen(vm: AppVm) {
                         }
                     },
             ) {
-                val ox = -panX
+                val ox = if (gridW <= wPx) (wPx - gridW) / 2f else -panX
                 drawImage(
                     img, dstOffset = IntOffset(ox.roundToInt(), 0),
                     dstSize = IntSize(gridW, rows * tilePx), filterQuality = FilterQuality.None,
@@ -217,9 +233,10 @@ fun TilesScreen(vm: AppVm) {
                     val c = Color(0xB3FF2A2A)
                     for (x in 1 until cols) {
                         val X = ox + x * tilePx
-                        if (X in 0f..size.width) drawLine(c, Offset(X, 0f), Offset(X, size.height))
+                        if (X in 0f..size.width) drawLine(c, Offset(X, 0f), Offset(X, rows * tilePx.toFloat()))
                     }
-                    for (y in 1 until rows) drawLine(c, Offset(0f, y * tilePx.toFloat()), Offset(size.width, y * tilePx.toFloat()))
+                    val gx0 = maxOf(0f, ox); val gx1 = minOf(size.width, ox + gridW)
+                    for (y in 1 until rows) drawLine(c, Offset(gx0, y * tilePx.toFloat()), Offset(gx1, y * tilePx.toFloat()))
                 }
                 // курсор (виділений тайл)
                 val rel = vm.cursor - vm.offset
