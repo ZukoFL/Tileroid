@@ -115,7 +115,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
             )
         }
     }
-    val toolHint = if (m.draftFloat != null) "Тягни шматок пальцем • торкнись поза ним — закріпити"
+    val toolHint = if (m.draftFloat != null) "Тягни шматок • дотик поруч — ще одна копія там • ✓ — готово"
         else when (vm.draftTool) {
             DraftTool.SELECT -> when (vm.draftSelMode) {
                 SelMode.TILES -> when {
@@ -369,7 +369,8 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                             }
                         }
                         if (fl != null) {
-                            if (!transform && !floatHit && moved < 24f) m.commitFloat()
+                            // дотик поза шматком — шматок лишається на місці, а нова копія з'являється там, де торкнувся
+                            if (!transform && !floatHit && moved < 24f) m.stampFloatAt(sx, sy)
                         } else if (!transform && moved < 24f) when (tool) {
                             DraftTool.FILL -> if (d[sx, sy] >= 0) { d.snapshot(); d.fill(sx, sy, vm.color); m.draftChanged() }
                             DraftTool.PICK -> { val v = d[sx, sy]; if (v >= 0) vm.color = v }

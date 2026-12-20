@@ -107,7 +107,23 @@ class CanvasModel(
         val f = FloatPiece(s.x, s.y, piece, draft.px.copyOf())
         draftFloat = f
         applyFloat(f)
-        vm.toast(if (copy) "Тягни копію пальцем; торкнись поза нею — закріпити" else "Тягни виділене пальцем; торкнись поза ним — закріпити")
+        vm.toast((if (copy) "Тягни копію" else "Тягни виділене") + " пальцем. Дотик в іншому місці — залишити шматок і поставити там ще одну копію. ✓ — готово")
+    }
+
+    /**
+     * Штамп: поточний шматок лишається там, де стоїть, а нова копія з'являється
+     * центром у точці дотику (x, y) і далі «плаває». Кожен штамп — окремий крок «Скасувати».
+     */
+    fun stampFloatAt(x: Int, y: Int) {
+        val f = draftFloat ?: return
+        val c = f.clip
+        draft.snapshot()
+        val nf = FloatPiece(0, 0, c, draft.px.copyOf())
+        var nx = x - c.pw / 2; var ny = y - c.ph / 2
+        if (c.tileAligned) { nx = Math.floorDiv(nx + 4, 8) * 8; ny = Math.floorDiv(ny + 4, 8) * 8 }
+        nf.x = clampFloatX(nf, nx); nf.y = clampFloatY(nf, ny)
+        draftFloat = nf
+        applyFloat(nf)
     }
 
     /** Закріплює плаваючий шматок на полотні. */

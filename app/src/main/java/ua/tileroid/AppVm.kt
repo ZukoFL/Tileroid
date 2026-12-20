@@ -60,7 +60,7 @@ enum class ShapeMode(val title: String, val hint: String, val icon: Int) {
 /** Спосіб вставки в чернетці. */
 enum class PasteMode(val title: String, val hint: String, val icon: Int) {
     SIMPLE("Просто вставити", "торкнись місця — і готово", R.drawable.ic_tool_paste),
-    MOVE("Вставити й рухати", "тягни шматок пальцем; торкнись поза ним — готово", R.drawable.ic_tool_paste_move),
+    MOVE("Вставити й рухати", "тягни шматок; дотик поруч — ще копія; ✓ — готово", R.drawable.ic_tool_paste_move),
 }
 
 /** Вставлений шматок, який ще можна рухати пальцем; base — полотно до вставки. */
