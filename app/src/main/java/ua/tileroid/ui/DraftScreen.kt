@@ -228,7 +228,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
             val wPx = with(density) { maxWidth.toPx() }
             val hPx = with(density) { maxHeight.toPx() }
             fun fit() {
-                val sc = minOf(wPx / d.pw, hPx / d.ph).coerceIn(0.5f, 48f)
+                val sc = minOf(wPx / d.pw, hPx / d.ph).coerceIn(0.5f, 256f)
                 m.draftScale = sc
                 m.draftPanX = (wPx - d.pw * sc) / 2f
                 m.draftPanY = (hPx - d.ph * sc) / 2f
@@ -300,7 +300,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                 }
                                 val zoom = ev.calculateZoom(); val pan = ev.calculatePan(); val c = ev.calculateCentroid()
                                 val old = m.draftScale
-                                val ns = (old * zoom).coerceIn(0.5f, 48f)
+                                val ns = (old * zoom).coerceIn(0.5f, 256f)
                                 val k = ns / old
                                 m.fitted = false
                                 m.draftPanX = c.x - (c.x - m.draftPanX) * k + pan.x
