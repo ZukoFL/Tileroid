@@ -229,8 +229,9 @@ private fun SelectionBar(vm: AppVm, onPng: () -> Unit) {
                 if (vm.pasteMode) append(" • торкнись місця для вставки")
             },
             fontSize = 12.sp, color = Color(0xFFB8E6F5),
+            modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
-        ScrollRow {
+        ScrollRow(center = true) {
             IconBtn(R.drawable.ic_sel_copy, "Копіювати", enabled = s != null) { vm.copySel() }
             IconBtn(R.drawable.ic_sel_cut, "Вирізати", enabled = s != null) { vm.copySel(cut = true) }
             IconBtn(R.drawable.ic_sel_paste, "Вставити", enabled = c != null, active = vm.pasteMode) { vm.pasteMode = !vm.pasteMode }
@@ -248,9 +249,15 @@ private fun SelectionBar(vm: AppVm, onPng: () -> Unit) {
                 R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", enabled = s != null,
                 badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF]),
             ) { vm.clearSel() }
-            IconBtn(R.drawable.ic_sel_all, "Виділити все на екрані") { vm.selectAllVisible() }
-            IconBtn(R.drawable.ic_sel_png, "Зберегти PNG", enabled = s != null || c != null) { onPng() }
-            IconBtn(R.drawable.ic_sel_deselect, "Закрити панель виділення") { vm.sel = null; vm.pasteMode = false; vm.selMode = false }
+            // рідші дії — у меню «⋯», щоб панель вміщалась на телефоні
+            IconMenuBtn(
+                R.drawable.ic_more, "Ще",
+                listOf(
+                    MenuItem("Виділити все на екрані", R.drawable.ic_sel_all) { vm.selectAllVisible() },
+                    MenuItem("Зберегти PNG", R.drawable.ic_sel_png, enabled = s != null || c != null) { onPng() },
+                    MenuItem("Зняти виділення", R.drawable.ic_sel_deselect, enabled = s != null) { vm.sel = null; vm.pasteMode = false },
+                ),
+            )
         }
     }
 }
