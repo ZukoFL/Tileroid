@@ -431,7 +431,8 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
             val top = corner >= 2
             val left = corner == 1 || corner == 3
             var drag by remember { mutableStateOf(Offset.Zero) }
-            var justDragged by remember { mutableStateOf(false) }
+            var dragEndAt by remember { mutableStateOf(0L) }
+            var lastTap by remember { mutableStateOf(0L) }
             val padPx = with(density) { 37.dp.toPx() } // відступ 10 dp + половина кнопки 27 dp
             Column(
                 Modifier.align(
@@ -554,23 +555,27 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                                         val cx = baseX + drag.x; val cy = baseY + drag.y
                                         val nl = cx < wPx / 2; val nt = cy < hPx / 2
                                         vm.toolCorner = (if (nt) 2 else 0) + (if (nl) 1 else 0)
-                                        drag = Offset.Zero; justDragged = true; vm.savePrefs()
+                                        drag = Offset.Zero; dragEndAt = System.currentTimeMillis(); vm.savePrefs()
                                     },
                                     onDragCancel = { drag = Offset.Zero },
                                 )
                             }
-                            .combinedClickable(
-                                onClick = {
-                                    if (justDragged) justDragged = false
-                                    else { toolsOpen = !toolsOpen; sub = null }
-                                },
-                                // подвійний дотик — повернутися до попереднього інструмента
-                                onDoubleClick = {
+                            .clickable {
+                                val now = System.currentTimeMillis()
+                                // випадковий дотик одразу після перетягування кнопки — ігноруємо
+                                if (now - dragEndAt < 500) return@clickable
+                                if (now - lastTap < 350) {
+                                    // подвійний дотик — повернутися до попереднього інструмента
+                                    lastTap = 0L
                                     val p = vm.prevTool
                                     vm.draftTool = p; toolsOpen = false; sub = null
                                     vm.toast("Інструмент: ${p.title}")
-                                },
-                            ),
+                                } else {
+                                    // звичайний дотик — панель відкривається одразу, без очікування
+                                    lastTap = now
+                                    toolsOpen = !toolsOpen; sub = null
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (toolsOpen) Text("✕", fontSize = 24.sp, color = Color.Black)
