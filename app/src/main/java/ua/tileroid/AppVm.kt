@@ -38,13 +38,13 @@ enum class Tool(val title: String) { PEN("Олівець"), FILL("Заливка
 
 enum class DraftTool(val title: String, val icon: Int) {
     HAND("Рука", R.drawable.ic_tool_hand),
+    SELECT("Виділення", R.drawable.ic_tool_sel_tiles),
     PEN("Олівець", R.drawable.ic_tool_pen),
     ERASER("Гумка", R.drawable.ic_tool_eraser),
     FILL("Заливка", R.drawable.ic_tool_fill),
     PICK("Піпетка", R.drawable.ic_tool_pick),
     SHAPE("Фігури", R.drawable.ic_tool_shapes),
     REPLACE("Заміна кольору", R.drawable.ic_tool_replace),
-    SELECT("Виділення", R.drawable.ic_tool_sel_tiles),
 }
 
 /** Фігура для інструмента «Фігури». */
@@ -230,9 +230,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private var fontOld: ByteArray? = null
     private var fontProtWarned = false
     // спільні налаштування інструментів (однакові для чернетки й редактора)
-    private var toolState by mutableStateOf(DraftTool.PEN)
+    private var toolState by mutableStateOf(DraftTool.HAND)
     /** Попередній інструмент — для подвійного дотику до круглої кнопки. */
-    var prevTool = DraftTool.ERASER
+    var prevTool = DraftTool.PEN
     var draftTool: DraftTool
         get() = toolState
         set(v) { if (v != toolState) { prevTool = toolState; toolState = v } }
