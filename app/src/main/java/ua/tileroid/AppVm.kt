@@ -838,7 +838,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             ptrHits = emptyList(); compHits = emptyList()
             ndsFiles = null; narc = null; tmImage = null
             sel = null; pasteMode = false; selMode = false
-            bookmarks.clear()
+            loadBookmarks()
             tab = Tab.TILES
             changed(); savePrefs()
             toast("${inf.system}: ${inf.title}")
@@ -1082,11 +1082,36 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     // ================= Закладки =================
 
-    fun addBookmark(name: String) {
-        bookmarks.add(Bookmark(name.ifBlank { "0x${hex(offset)}" }, offset)); savePrefs()
+    /** Закладки зберігаються окремим файлом для кожного ROM (за назвою й розміром), тож повертаються при повторному відкритті. */
+    private fun bookmarkFile(): File? {
+        val r = rom ?: return null
+        val key = romName.replace(Regex("[^A-Za-z0-9._-]"), "_") + "_" + r.size
+        return File(File(ctx.filesDir, "bookmarks").apply { mkdirs() }, "$key.txt")
     }
 
-    fun removeBookmark(b: Bookmark) { bookmarks.remove(b); savePrefs() }
+    private fun saveBookmarks() {
+        try {
+            bookmarkFile()?.writeText(bookmarks.joinToString("\n") { "${it.off}|${it.name.replace("\n", " ")}" })
+        } catch (_: Exception) {}
+    }
+
+    private fun loadBookmarks() {
+        bookmarks.clear()
+        try {
+            val f = bookmarkFile() ?: return
+            if (!f.exists()) return
+            f.readLines().forEach { l ->
+                val i = l.indexOf('|')
+                if (i > 0) l.substring(0, i).toIntOrNull()?.let { bookmarks.add(Bookmark(l.substring(i + 1), it)) }
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun addBookmark(name: String) {
+        bookmarks.add(Bookmark(name.ifBlank { "0x${hex(offset)}" }, offset)); saveBookmarks(); savePrefs()
+    }
+
+    fun removeBookmark(b: Bookmark) { bookmarks.remove(b); saveBookmarks(); savePrefs() }
 
     // ================= Збереження сесії =================
 
@@ -1131,6 +1156,15 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             romName = prefs.getString("name", "rom.bin") ?: "rom.bin"
             romUri = prefs.getString("uri", null)?.let { Uri.parse(it) }
             rom = r
+            loadBookmarks()
+            if (bookmarks.isEmpty()) {
+                // перенесення закладок зі старих версій
+                prefs.getString("bookmarks", "")?.lines()?.forEach { l ->
+                    val i = l.indexOf('|')
+                    if (i > 0) l.substring(0, i).toIntOrNull()?.let { bookmarks.add(Bookmark(l.substring(i + 1), it)) }
+                }
+                if (bookmarks.isNotEmpty()) saveBookmarks()
+            }
             info = RomInfo.detect(r, romName)
             fmtId = prefs.getString("fmt", "4gba") ?: "4gba"
             palIsDefault = prefs.getBoolean("palDefault", true)
@@ -1140,10 +1174,6 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             offset = prefs.getInt("offset", 0).coerceIn(0, r.size - 1)
             cursor = prefs.getInt("cursor", 0).coerceIn(0, r.size - 1)
             ptrMode = PtrMode.entries.firstOrNull { it.name == prefs.getString("ptr", "") } ?: info!!.ptrMode
-            prefs.getString("bookmarks", "")?.lines()?.forEach { l ->
-                val i = l.indexOf('|')
-                if (i > 0) l.substring(0, i).toIntOrNull()?.let { bookmarks.add(Bookmark(l.substring(i + 1), it)) }
-            }
         } catch (e: Exception) {
             rom = null
             message = "Не вдалося відновити минулий ROM: ${e.message}"
