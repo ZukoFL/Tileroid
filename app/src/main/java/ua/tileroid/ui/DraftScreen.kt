@@ -196,7 +196,15 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                 ) {
                     val fl = m.draftFloat
                     ScrollRow(center = true) {
+                        // перша кнопка: поки шматок рухається — ✓ закріпити; інакше — переміщення (вирізати або копіювати й рухати)
                         if (fl != null) IconBtn(R.drawable.ic_sel_done, "Готово", active = true) { m.commitFloat() }
+                        else IconMenuBtn(
+                            R.drawable.ic_tool_paste_move, "Перемістити пальцем", enabled = s != null,
+                            items = listOf(
+                                MenuItem("Вирізати й перемістити", R.drawable.ic_sel_cut) { m.liftSelection(copy = false) },
+                                MenuItem("Копіювати й перемістити", R.drawable.ic_sel_copy) { m.liftSelection(copy = true) },
+                            ),
+                        )
                         // режим виділення: звичайне → додати → відняти → звичайне
                         IconBtn(
                             when { vm.draftSelAdd -> R.drawable.ic_sel_add; vm.draftSelSub -> R.drawable.ic_sel_sub; else -> R.drawable.ic_tool_sel_px },
@@ -214,25 +222,17 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         // вставка з буфера: шматок з'являється і його можна рухати пальцем
                         IconBtn(R.drawable.ic_tool_paste, "Вставити", enabled = vm.clip != null) { m.pasteFloatHere() }
                         IconBtn(R.drawable.ic_sel_fill, "Залити кольором ${vm.color}", enabled = s != null, badge = Color(vm.pal[(vm.palBase + vm.color) and 0xFF])) { m.draftFillSel() }
+                        // рідші дії — у меню «⋯», щоб панель влазила на телефоні
                         IconMenuBtn(
-                            R.drawable.ic_sel_flip, "Віддзеркалити / повернути", enabled = s != null,
+                            R.drawable.ic_more, "Ще",
                             items = listOf(
-                                MenuItem("Віддзеркалити по горизонталі", R.drawable.ic_sel_flip) { m.draftFlip(true) },
-                                MenuItem("Віддзеркалити по вертикалі", R.drawable.ic_sel_flip, rotate = 90f) { m.draftFlip(false) },
-                                MenuItem("Повернути на 90° вправо", R.drawable.ic_rot_cw) { m.draftRotate(true) },
-                                MenuItem("Повернути на 90° вліво", R.drawable.ic_rot_ccw) { m.draftRotate(false) },
+                                MenuItem("Віддзеркалити по горизонталі", R.drawable.ic_sel_flip, enabled = s != null) { m.draftFlip(true) },
+                                MenuItem("Віддзеркалити по вертикалі", R.drawable.ic_sel_flip, rotate = 90f, enabled = s != null) { m.draftFlip(false) },
+                                MenuItem("Повернути на 90° вправо", R.drawable.ic_rot_cw, enabled = s != null) { m.draftRotate(true) },
+                                MenuItem("Повернути на 90° вліво", R.drawable.ic_rot_ccw, enabled = s != null) { m.draftRotate(false) },
+                                MenuItem("Зняти виділення", R.drawable.ic_sel_deselect, enabled = s != null) { m.commitFloat(); m.draftSel = null },
                             ),
                         )
-                        // переміщення: вирізати й рухати або рухати копію; поки шматок рухається — кнопка закріплює його
-                        if (fl != null) IconBtn(R.drawable.ic_tool_paste_move, "Закріпити", active = true) { m.commitFloat() }
-                        else IconMenuBtn(
-                            R.drawable.ic_tool_paste_move, "Перемістити пальцем", enabled = s != null,
-                            items = listOf(
-                                MenuItem("Вирізати й перемістити", R.drawable.ic_sel_cut) { m.liftSelection(copy = false) },
-                                MenuItem("Копіювати й перемістити", R.drawable.ic_sel_copy) { m.liftSelection(copy = true) },
-                            ),
-                        )
-                        IconBtn(R.drawable.ic_sel_deselect, "Зняти виділення", enabled = s != null) { m.commitFloat(); m.draftSel = null }
                     }
                 }
             }
