@@ -217,6 +217,18 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     val draftModel = CanvasModel(this, Draft(32, 32), "Чернетка")
     private val draftFile get() = File(ctx.filesDir, "draft.bin")
     var editorModel by mutableStateOf<CanvasModel?>(null); private set
+
+    // ---------- редактор шрифту ----------
+    var font by mutableStateOf<FontSpec?>(null); private set
+    var fontModel by mutableStateOf<CanvasModel?>(null); private set
+    /** Скільки символів у ряду на полотні шрифту. */
+    var fontCols by mutableIntStateOf(16)
+    /** Вибраний символ (останній, якого торкався палець). */
+    var fontGlyph by mutableIntStateOf(0)
+    /** Лічильник змін ширин — щоб екран перемальовувався. */
+    var fontRev by mutableIntStateOf(0); private set
+    private var fontOld: ByteArray? = null
+    private var fontProtWarned = false
     // спільні налаштування інструментів (однакові для чернетки й редактора)
     private var toolState by mutableStateOf(DraftTool.PEN)
     /** Попередній інструмент — для подвійного дотику до круглої кнопки. */
@@ -412,6 +424,106 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         editOld = null
         editor = null
         editorModel = null
+        changed()
+    }
+
+    // ================= Редактор шрифту =================
+
+    /** Відкриває символи шрифту на полотні з інструментами. */
+    fun startFont(spec0: FontSpec, cols: Int) {
+        closeEditor(); closeFont()
+        val b = buf ?: return
+        if (spec0.base < 0 || spec0.base >= b.size) { toast("Адреса поза файлом"); return }
+        val maxCount = (b.size - spec0.base) / spec0.glyphBytes
+        val spec = spec0.copy(count = spec0.count.coerceIn(1, minOf(maxCount, 2048)))
+        val c = cols.coerceIn(1, 64)
+        val rows = (spec.count + c - 1) / c
+        val pw = c * spec.cellW; val ph = rows * spec.cellH
+        val px = IntArray(pw * ph)
+        for (i in 0 until spec.count) {
+            val g = FontCodec.decode(b.read(spec.glyphOff(i), spec.glyphBytes), spec)
+            val ox = (i % c) * spec.cellW; val oy = (i / c) * spec.cellH
+            for (y in 0 until spec.cellH) for (x in 0 until spec.cellW) px[(oy + y) * pw + ox + x] = g[y * spec.cellW + x]
+        }
+        val d = Draft(pw / 8, ph / 8)
+        d.setPixels(pw / 8, ph / 8, px)
+        fontOld = b.read(spec.base, spec.count * spec.glyphBytes)
+        fontCols = c; fontGlyph = 0; fontProtWarned = false
+        font = spec
+        if (color == 0) color = 1
+        val m = CanvasModel(this, d, "Шрифт") { fontWriteBack() }
+        m.palOverride = IntArray(256) { if (it == 0) 0xFF101418.toInt() else 0xFFFFFFFF.toInt() }
+        m.onTouch = { x, y ->
+            if (x >= 0 && y >= 0) {
+                val i = (y / spec.cellH) * c + x / spec.cellW
+                if (x < c * spec.cellW && i < spec.count) fontGlyph = i
+            }
+        }
+        fontModel = m
+        prefs.edit().putInt("fontBase", spec.base).putInt("fontCount", spec.count).putInt("fontW", spec.cellW)
+            .putInt("fontH", spec.cellH).putBoolean("fontLe", spec.le).putInt("fontWb", spec.widthByte).putInt("fontCols", c).apply()
+    }
+
+    /** Останні налаштування шрифту (щоб діалог пам'ятав їх). */
+    fun lastFontSpec(): Pair<FontSpec, Int> = Pair(
+        FontSpec(
+            prefs.getInt("fontBase", cursor), prefs.getInt("fontCount", 224), prefs.getInt("fontW", 16),
+            prefs.getInt("fontH", 16), prefs.getBoolean("fontLe", true), prefs.getInt("fontWb", 4),
+        ),
+        prefs.getInt("fontCols", 16),
+    )
+
+    /** Записує пікселі полотна шрифту назад у ROM (рядок з шириною не чіпає). */
+    private fun fontWriteBack() {
+        val s = font ?: return
+        val m = fontModel ?: return
+        val b = buf ?: return
+        val d = m.draft; val c = fontCols
+        var skipped = 0
+        for (i in 0 until s.count) {
+            val off = s.glyphOff(i)
+            if (off + s.glyphBytes > b.size) break
+            val ox = (i % c) * s.cellW; val oy = (i / c) * s.cellH
+            val px = IntArray(s.cellW * s.cellH) { k -> d[ox + k % s.cellW, oy + k / s.cellW] }
+            val old = b.read(off, s.glyphBytes)
+            val nw = FontCodec.encode(px, old, s)
+            if (nw.contentEquals(old)) continue
+            if (guard(off, nw, 0, nw.size, old, 0)) skipped++
+            b.write(off, nw)
+        }
+        if (skipped > 0 && !fontProtWarned) { fontProtWarned = true; toast("Частина символів у захищеній зоні — вони в ROM не зміняться") }
+        rev++
+    }
+
+    fun fontWidth(i: Int): Int {
+        val s = font ?: return 0
+        val b = buf ?: return 0
+        if (s.widthByte < 0) return s.cellW
+        return b.read(s.glyphOff(i) + s.widthByte, 1)[0].toInt() and 0xFF
+    }
+
+    fun setFontWidth(i: Int, w: Int) {
+        val s = font ?: return
+        val b = buf ?: return
+        if (s.widthByte < 0) return
+        val a = s.glyphOff(i) + s.widthByte
+        if (isProtected(a)) { toast("Цей символ у захищеній зоні"); return }
+        b.write(a, byteArrayOf(w.coerceIn(0, 255).toByte()))
+        fontRev++; rev++
+    }
+
+    /** Закриває редактор шрифту: усі зміни — один крок «Скасувати». */
+    fun closeFont() {
+        val s = font; val old = fontOld; val b = buf
+        if (s != null && old != null && b != null) {
+            fontModel?.commitFloat()
+            fontWriteBack()
+            val nw = b.read(s.base, old.size)
+            if (!nw.contentEquals(old)) history.record(s.base, old, nw)
+        }
+        fontOld = null
+        font = null
+        fontModel = null
         changed()
     }
 

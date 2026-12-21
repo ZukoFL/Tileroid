@@ -385,6 +385,7 @@ private fun ColsDialog(c0: Int, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
 @Composable
 private fun FormatButton(vm: AppVm) {
     var open by remember { mutableStateOf(false) }
+    var fontDialog by remember { mutableStateOf(false) }
     Box {
         OBtn("${vm.fmt.tiny} ▾") { open = true }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -394,8 +395,14 @@ private fun FormatButton(vm: AppVm) {
                     onClick = { vm.setFormat(f.id); open = false },
                 )
             }
+            androidx.compose.material3.HorizontalDivider()
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text("Шрифт 1bpp (символи 16×16, 8×16)…", fontSize = 14.sp, color = Accent) },
+                onClick = { open = false; fontDialog = true },
+            )
         }
     }
+    if (fontDialog) FontDialog(vm) { fontDialog = false }
 }
 
 /** Вибір ряду палітри: кожен ряд показано смужкою його кольорів. */

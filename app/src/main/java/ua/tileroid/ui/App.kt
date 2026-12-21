@@ -72,6 +72,13 @@ fun App(vm: AppVm) {
         )
     }
 
+    val fs = vm.font
+    if (fs != null && vm.buf != null) {
+        Scaffold(snackbarHost = { SnackbarHost(snack) }) { pad ->
+            Column(Modifier.padding(pad)) { FontScreen(vm, fs) }
+        }
+        return
+    }
     val ed = vm.editor
     if (ed != null && vm.buf != null) {
         Scaffold(snackbarHost = { SnackbarHost(snack) }) { pad ->

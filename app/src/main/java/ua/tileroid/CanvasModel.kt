@@ -32,6 +32,13 @@ class CanvasModel(
     var lastW = 0f
     var lastH = 0f
 
+    /** Своя палітра полотна (для шрифту: 0 — фон, решта — білий). */
+    var palOverride: IntArray? = null
+    /** Викликається з координатами пікселя при кожному дотику до полотна. */
+    var onTouch: ((Int, Int) -> Unit)? = null
+    /** Додаткове малювання поверх полотна: (масштаб, зсув X, зсув Y). */
+    var overlay: (androidx.compose.ui.graphics.drawscope.DrawScope.(Float, Float, Float) -> Unit)? = null
+
     fun draftChanged() { draftRev++; onChanged?.invoke() }
 
     // ---------- плаваюча вставка ----------
@@ -315,7 +322,8 @@ class CanvasModel(
     fun draftClear() { commitFloat(); draft.snapshot(); draft.clear(); draftSel = null; draftChanged() }
 
     fun draftBitmap(): Bitmap {
-        val pb = vm.palBase; val p = vm.pal
+        val po = palOverride
+        val pb = if (po != null) 0 else vm.palBase; val p = po ?: vm.pal
         val out = IntArray(draft.px.size) { p[(pb + draft.px[it]) and 0xFF] }
         return Bitmap.createBitmap(draft.pw, draft.ph, Bitmap.Config.ARGB_8888).apply { setPixels(out, 0, draft.pw, 0, 0, draft.pw, draft.ph) }
     }

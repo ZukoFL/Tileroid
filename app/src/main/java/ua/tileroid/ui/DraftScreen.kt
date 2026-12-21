@@ -283,6 +283,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                             return Pair(floor((o.x - m.draftPanX) / sc).toInt(), floor((o.y - m.draftPanY) / sc).toInt())
                         }
                         val (sx, sy) = pix(down.position)
+                        m.onTouch?.invoke(sx, sy)
                         var lx = sx; var ly = sy
                         var transform = false
                         var drew = false
@@ -421,6 +422,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         for (y in 1 until d.h) { val Y = py0 + y * 8 * sc; if (Y in top..bottom) drawLine(c, Offset(left, Y), Offset(right, Y)) }
                     }
                 }
+                m.overlay?.invoke(this, sc, px0, py0)
                 m.pickPreview?.let { s ->
                     val tl = Offset(px0 + s.x * sc, py0 + s.y * sc)
                     val sz = Size(s.w * sc, s.h * sc)
