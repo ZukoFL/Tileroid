@@ -37,6 +37,7 @@ enum class Tab(val title: String, val icon: Int) {
 enum class Tool(val title: String) { PEN("Олівець"), FILL("Заливка"), PICK("Піпетка") }
 
 enum class DraftTool(val title: String, val icon: Int) {
+    HAND("Рука", R.drawable.ic_tool_hand),
     PEN("Олівець", R.drawable.ic_tool_pen),
     ERASER("Гумка", R.drawable.ic_tool_eraser),
     FILL("Заливка", R.drawable.ic_tool_fill),
@@ -44,7 +45,6 @@ enum class DraftTool(val title: String, val icon: Int) {
     SHAPE("Фігури", R.drawable.ic_tool_shapes),
     REPLACE("Заміна кольору", R.drawable.ic_tool_replace),
     SELECT("Виділення", R.drawable.ic_tool_sel_tiles),
-    HAND("Рука", R.drawable.ic_tool_hand),
 }
 
 /** Фігура для інструмента «Фігури». */
