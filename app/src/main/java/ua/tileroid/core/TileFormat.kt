@@ -5,6 +5,12 @@ abstract class TileFormat(val id: String, val title: String, val bpp: Int, val b
     val colors: Int get() = 1 shl bpp
     /** Коротка назва для кнопки: «4bpp GBA», «2bpp NES», «1bpp моно». */
     val short: String get() = title.replace(" — ", " ").substringBefore(" /").substringBefore(" (")
+    /** Дуже коротка назва для кнопки на вузькому екрані телефона. */
+    val tiny: String get() = when (id) {
+        "1bpp" -> "1bpp"; "2gb" -> "2bpp GB"; "2nes" -> "2bpp NES"; "2lin" -> "2bpp лін."; "2ngp" -> "2bpp NGP"
+        "3snes" -> "3bpp SNES"; "4gba" -> "4bpp GBA"; "4md" -> "4bpp MD"; "4snes" -> "4bpp SNES"; "4sms" -> "4bpp SMS"
+        "8gba" -> "8bpp GBA"; "8snes" -> "8bpp SNES"; else -> short
+    }
     abstract fun get(d: ByteArray, b: Int, x: Int, y: Int): Int
     abstract fun set(d: ByteArray, b: Int, x: Int, y: Int, v: Int)
     override fun toString() = title

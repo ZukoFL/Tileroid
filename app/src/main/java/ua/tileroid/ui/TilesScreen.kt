@@ -82,7 +82,7 @@ fun TilesScreen(vm: AppVm) {
                         MenuItem("Блок редактора 4×4", checked = vm.block == 4) { vm.block = 4 },
                     ),
                 )
-                if (f.bpp < 8) OBtn("Палітра ${vm.palRow} ▾") { palDialog = true }
+                if (f.bpp < 8) OBtn("Пал. ${vm.palRow} ▾") { palDialog = true }
     }
     Column(Modifier.fillMaxSize()) {
         // --- налаштування перегляду (у ландшафті — в одному ряду з адресою) ---
@@ -386,7 +386,7 @@ private fun ColsDialog(c0: Int, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
 private fun FormatButton(vm: AppVm) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OBtn("${vm.fmt.short} ▾") { open = true }
+        OBtn("${vm.fmt.tiny} ▾") { open = true }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Formats.all.forEach { f ->
                 androidx.compose.material3.DropdownMenuItem(
