@@ -36,6 +36,15 @@ class CanvasModel(
     var palOverride: IntArray? = null
     /** Чи малювати червону сітку тайлів 8×8 (для шрифту — ні, там свої рамки символів). */
     var tileGrid = true
+    /** Для картинок з прямим кольором: як показати значення пікселя (ARGB). */
+    var colorFn: ((Int) -> Int)? = null
+    /** Що записати в полотно, коли малюєш кольором палітри idx (для прямого кольору — сам колір). */
+    var drawMap: ((Int) -> Int)? = null
+    /** Піпетка: який номер палітри відповідає значенню пікселя. */
+    var pickMap: ((Int) -> Int)? = null
+
+    fun drawValue(idx: Int): Int = drawMap?.invoke(idx) ?: idx
+    fun pickIndex(v: Int): Int = pickMap?.invoke(v) ?: v
     /** Викликається з координатами пікселя при кожному дотику до полотна. */
     var onTouch: ((Int, Int) -> Unit)? = null
     /** Додаткове малювання поверх полотна: (масштаб, зсув X, зсув Y). */
@@ -274,7 +283,7 @@ class CanvasModel(
     fun draftFillSel() {
         commitFloat()
         val s = draftSel ?: return
-        draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, vm.color, s.mask); draftChanged()
+        draft.snapshot(); draft.fillRegion(s.x, s.y, s.w, s.h, drawValue(vm.color), s.mask); draftChanged()
     }
 
     fun draftFlip(horizontal: Boolean) {
@@ -326,7 +335,9 @@ class CanvasModel(
     fun draftBitmap(): Bitmap {
         val po = palOverride
         val pb = if (po != null) 0 else vm.palBase; val p = po ?: vm.pal
-        val out = IntArray(draft.px.size) { p[(pb + draft.px[it]) and 0xFF] }
+        val cf = colorFn
+        val out = if (cf != null) IntArray(draft.px.size) { cf(draft.px[it]) }
+        else IntArray(draft.px.size) { p[(pb + draft.px[it]) and 0xFF] }
         return Bitmap.createBitmap(draft.pw, draft.ph, Bitmap.Config.ARGB_8888).apply { setPixels(out, 0, draft.pw, 0, 0, draft.pw, draft.ph) }
     }
 

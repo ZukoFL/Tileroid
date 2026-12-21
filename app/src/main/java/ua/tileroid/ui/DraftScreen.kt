@@ -101,7 +101,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
     // рядок стану: розмір полотна і виділення; підказка інструмента — кілька секунд після вибору
     val sel = m.draftSel
     val status = buildString {
-        append(if (m.palOverride != null) "Шрифт" else if (editor) "Блок ${dw}×${dh} тайлів" else "Полотно ${dw}×${dh} тайлів")
+        append(if (m.source == "Шрифт" || m.source == "Картинка") m.source else if (editor) "Блок ${dw}×${dh} тайлів" else "Полотно ${dw}×${dh} тайлів")
         if (sel != null) {
             append(" • Виділено ")
             append(
@@ -288,7 +288,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         var transform = false
                         var drew = false
                         var moved = 0f
-                        val col = if (tool == DraftTool.ERASER) 0 else vm.color
+                        val col = if (tool == DraftTool.ERASER) 0 else m.drawValue(vm.color)
                         down.consume()
                         // плаваюча вставка: палець на шматку — тягнемо його, поза ним — торкання закріплює
                         val fl = m.draftFloat
@@ -309,7 +309,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         fun drawShape(x: Int, y: Int) {
                             val b = shapeBase ?: return
                             System.arraycopy(b, 0, d.px, 0, b.size)
-                            val c = vm.color
+                            val c = m.drawValue(vm.color)
                             when (vm.draftShape) {
                                 ShapeMode.LINE -> d.brushLine(sx, sy, x, y, c, bs, mr)
                                 ShapeMode.RECT -> d.rect(sx, sy, x, y, c, false, bs, mr)
@@ -382,12 +382,13 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                             }
                             m.pickPreview = null
                         } else if (!transform && moved < 24f) when (tool) {
-                            DraftTool.FILL -> if (d[sx, sy] >= 0) { d.snapshot(); d.fill(sx, sy, vm.color); m.draftChanged() }
-                            DraftTool.PICK -> { val v = d[sx, sy]; if (v >= 0) vm.color = v }
+                            DraftTool.FILL -> if (d[sx, sy] >= 0) { d.snapshot(); d.fill(sx, sy, m.drawValue(vm.color)); m.draftChanged() }
+                            DraftTool.PICK -> { val v = d[sx, sy]; if (v >= 0) vm.color = m.pickIndex(v) }
                             DraftTool.REPLACE -> {
                                 val from = d[sx, sy]
-                                if (from >= 0 && from != vm.color) {
-                                    d.snapshot(); val n = d.replaceColor(from, vm.color); m.draftChanged()
+                                val to = m.drawValue(vm.color)
+                                if (from >= 0 && from != to) {
+                                    d.snapshot(); val n = d.replaceColor(from, to); m.draftChanged()
                                     vm.toast("Колір $from → ${vm.color}: замінено $n пікселів")
                                 }
                             }

@@ -218,6 +218,13 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     private val draftFile get() = File(ctx.filesDir, "draft.bin")
     var editorModel by mutableStateOf<CanvasModel?>(null); private set
 
+    // ---------- картинка (не тайлами) ----------
+    var bitmap by mutableStateOf<BitmapSpec?>(null); private set
+    var bitmapModel by mutableStateOf<CanvasModel?>(null); private set
+    private var bitmapOld: ByteArray? = null
+    private var bitmapPrevFmt: String? = null
+    private var bitmapProtWarned = false
+
     // ---------- редактор шрифту ----------
     var font by mutableStateOf<FontSpec?>(null); private set
     var fontModel by mutableStateOf<CanvasModel?>(null); private set
@@ -398,7 +405,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         for (j in 0 until t.bh) for (i in 0 until t.bw) {
             val off = tileOff(t, i, j)
             if (off < 0 || off + bpt > b.size) continue
-            val bytes = ByteArray(bpt)
+            // починаємо зі старих байтів: у деяких форматах (Mode 7) не всі байти тайла — пікселі
+            val bytes = b.read(off, bpt)
             for (k in 0 until 64) f.set(bytes, 0, k % 8, k / 8, d[i * 8 + k % 8, j * 8 + k / 8] and mask)
             if (overlapsProtect(off, bpt)) {
                 if (guard(off, bytes, 0, bpt, b.read(off, bpt), 0)) skipped++
@@ -424,6 +432,86 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         editOld = null
         editor = null
         editorModel = null
+        changed()
+    }
+
+    // ================= Картинка (рядок за рядком) =================
+
+    fun startBitmap(spec0: BitmapSpec) {
+        closeEditor(); closeFont(); closeBitmap()
+        val b = buf ?: return
+        if (spec0.base < 0 || spec0.base >= b.size) { toast("Адреса поза файлом"); return }
+        val w = spec0.w.coerceIn(1, 1024)
+        var h = spec0.h.coerceIn(1, 1024)
+        val rowBytes = (w * spec0.kind.bits + 7) / 8
+        h = minOf(h, (b.size - spec0.base) / maxOf(1, rowBytes))
+        if (h < 1) { toast("Замало даних для картинки"); return }
+        val spec = spec0.copy(w = w, h = h)
+        val old = b.read(spec.base, spec.bytes)
+        val src = BitmapCodec.decode(old, spec)
+        // полотно — кратне 8, зайве поза картинкою не записується
+        val tw = (w + 7) / 8; val th = (h + 7) / 8
+        val pw = tw * 8
+        val px = IntArray(pw * th * 8)
+        for (y in 0 until h) for (x in 0 until w) px[y * pw + x] = src[y * w + x]
+        val d = Draft(tw, th); d.setPixels(tw, th, px)
+        bitmapOld = old
+        bitmapProtWarned = false
+        // смужка кольорів і палітра мають відповідати картинці
+        bitmapPrevFmt = fmtId
+        fmtId = if (spec.kind == BmpKind.I4) "4gba" else "8gba"
+        if (color == 0) color = 1
+        bitmap = spec
+        val m = CanvasModel(this, d, "Картинка") { bitmapWriteBack() }
+        m.tileGrid = false
+        if (spec.kind.direct) {
+            m.colorFn = { BitmapCodec.bgrToArgb(it) }
+            m.drawMap = { i -> BitmapCodec.argbToBgr(pal[i and 0xFF]) }
+            m.pickMap = { v ->
+                val c = BitmapCodec.bgrToArgb(v)
+                TileRender.nearest(c, pal, 0, 256)
+            }
+        }
+        bitmapModel = m
+        prefs.edit().putInt("bmpBase", spec.base).putInt("bmpW", spec.w).putInt("bmpH", spec0.h)
+            .putString("bmpKind", spec.kind.name).apply()
+    }
+
+    fun lastBitmapSpec() = BitmapSpec(
+        prefs.getInt("bmpBase", cursor), prefs.getInt("bmpW", 64), prefs.getInt("bmpH", 64),
+        BmpKind.entries.firstOrNull { it.name == prefs.getString("bmpKind", "") } ?: BmpKind.A3I5,
+    )
+
+    private fun bitmapWriteBack() {
+        val s = bitmap ?: return
+        val m = bitmapModel ?: return
+        val b = buf ?: return
+        val d = m.draft
+        val px = IntArray(s.w * s.h) { i -> maxOf(0, d[i % s.w, i / s.w]) }
+        val old = b.read(s.base, s.bytes)
+        val nw = BitmapCodec.encode(px, old, s)
+        if (nw.contentEquals(old)) return
+        if (guard(s.base, nw, 0, nw.size, old, 0) && !bitmapProtWarned) {
+            bitmapProtWarned = true
+            toast("Частина картинки в захищеній зоні — там нічого не змінилось")
+        }
+        b.write(s.base, nw)
+        rev++
+    }
+
+    fun closeBitmap() {
+        val s = bitmap; val old = bitmapOld; val b = buf
+        if (s != null && old != null && b != null) {
+            bitmapModel?.commitFloat()
+            bitmapWriteBack()
+            val nw = b.read(s.base, old.size)
+            if (!nw.contentEquals(old)) history.record(s.base, old, nw)
+        }
+        bitmapPrevFmt?.let { fmtId = it }
+        bitmapPrevFmt = null
+        bitmapOld = null
+        bitmap = null
+        bitmapModel = null
         changed()
     }
 

@@ -9,7 +9,7 @@ abstract class TileFormat(val id: String, val title: String, val bpp: Int, val b
     val tiny: String get() = when (id) {
         "1bpp" -> "1bpp"; "2gb" -> "2bpp GB"; "2nes" -> "2bpp NES"; "2lin" -> "2bpp лін."; "2ngp" -> "2bpp NGP"
         "3snes" -> "3bpp SNES"; "4gba" -> "4bpp GBA"; "4md" -> "4bpp MD"; "4snes" -> "4bpp SNES"; "4sms" -> "4bpp SMS"
-        "8gba" -> "8bpp GBA"; "8snes" -> "8bpp SNES"; else -> short
+        "8gba" -> "8bpp GBA"; "8snes" -> "8bpp SNES"; "8m7" -> "Mode 7"; else -> short
     }
     abstract fun get(d: ByteArray, b: Int, x: Int, y: Int): Int
     abstract fun set(d: ByteArray, b: Int, x: Int, y: Int, v: Int)
@@ -62,6 +62,15 @@ class LinearFormat(id: String, title: String, bpp: Int, private val lowFirst: Bo
     }
 }
 
+/**
+ * SNES Mode 7: тайли 8×8 по 8 біт, але кожен байт пікселя чергується з байтом мапи
+ * (пара байтів: спершу мапа, потім піксель). Байти мапи при записі не змінюються.
+ */
+class Mode7Format : TileFormat("8m7", "8bpp — SNES Mode 7 (з мапою)", 8, 128) {
+    override fun get(d: ByteArray, b: Int, x: Int, y: Int): Int = d[b + 2 * (y * 8 + x) + 1].toInt() and 0xFF
+    override fun set(d: ByteArray, b: Int, x: Int, y: Int, v: Int) { d[b + 2 * (y * 8 + x) + 1] = v.toByte() }
+}
+
 object Formats {
     val all: List<TileFormat> = listOf(
         PlanarFormat("1bpp", "1bpp — моно (шрифти)", 1, 8) { y, _ -> y },
@@ -76,6 +85,7 @@ object Formats {
         PlanarFormat("4sms", "4bpp — Sega Master System / GG", 4, 32) { y, i -> 4 * y + i },
         LinearFormat("8gba", "8bpp — GBA / NDS", 8, true),
         PlanarFormat("8snes", "8bpp — SNES", 8, 64) { y, i -> 16 * (i shr 1) + 2 * y + (i and 1) },
+        Mode7Format(),
     )
 
     fun byId(id: String): TileFormat = all.firstOrNull { it.id == id } ?: all.first { it.id == "4gba" }

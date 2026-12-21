@@ -72,6 +72,13 @@ fun App(vm: AppVm) {
         )
     }
 
+    val bs = vm.bitmap
+    if (bs != null && vm.buf != null) {
+        Scaffold(snackbarHost = { SnackbarHost(snack) }) { pad ->
+            Column(Modifier.padding(pad)) { BitmapScreen(vm, bs) }
+        }
+        return
+    }
     val fs = vm.font
     if (fs != null && vm.buf != null) {
         Scaffold(snackbarHost = { SnackbarHost(snack) }) { pad ->
