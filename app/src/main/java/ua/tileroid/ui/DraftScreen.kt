@@ -173,6 +173,9 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                     R.drawable.ic_cv_size, "Полотно",
                     listOfNotNull(
                         if (!editor) MenuItem("Розмір полотна…", R.drawable.ic_cv_size) { sizeDialog = true } else null,
+                        if (!editor) MenuItem(
+                            if (m.draftSel != null) "Обрізати по виділенню" else "Обрізати порожні краї", R.drawable.ic_cv_crop,
+                        ) { m.draftCrop() } else null,
                         MenuItem(if (editor) "Очистити блок" else "Очистити полотно", R.drawable.ic_cv_clear) {
                             vm.confirm = Confirm(
                                 if (editor) "Очистити блок?" else "Очистити чернетку?",

@@ -199,6 +199,27 @@ class Draft(w: Int = 32, h: Int = 32) {
 
     fun setPixels(nw: Int, nh: Int, data: IntArray) { w = nw; h = nh; px = data }
 
+    /** Обрізає полотно до прямокутника тайлів (tx, ty) розміром tw×th. */
+    fun crop(tx: Int, ty: Int, tw: Int, th: Int) {
+        val npw = tw * 8
+        val n = IntArray(npw * th * 8)
+        for (y in 0 until th * 8) for (x in 0 until npw) {
+            val sx = tx * 8 + x; val sy = ty * 8 + y
+            if (sx in 0 until pw && sy in 0 until ph) n[y * npw + x] = px[sy * pw + sx]
+        }
+        w = tw; h = th; px = n
+    }
+
+    /** Межі намальованого (пікселі, не рівні 0) у тайлах: x0, y0, x1, y1 (x1/y1 — не включно); null — порожньо. */
+    fun contentTiles(): IntArray? {
+        var x0 = pw; var y0 = ph; var x1 = -1; var y1 = -1
+        for (y in 0 until ph) for (x in 0 until pw) if (px[y * pw + x] != 0) {
+            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+        }
+        if (x1 < 0) return null
+        return intArrayOf(x0 / 8, y0 / 8, x1 / 8 + 1, y1 / 8 + 1)
+    }
+
     fun clear() { px = IntArray(pw * ph) }
 
     fun save(out: DataOutputStream) {

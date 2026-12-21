@@ -330,6 +330,25 @@ class CanvasModel(
         draft.snapshot(); draft.resize(w, h); draftSel = null; draftScale = 0f; draftChanged()
     }
 
+    /**
+     * «Обрізати»: є виділення — полотно обрізається по ньому (до цілих тайлів),
+     * немає — прибираються порожні краї (колір 0) навколо малюнка.
+     */
+    fun draftCrop() {
+        commitFloat()
+        val s = draftSel
+        val r = if (s != null) intArrayOf(s.x / 8, s.y / 8, (s.x + s.w + 7) / 8, (s.y + s.h + 7) / 8)
+        else draft.contentTiles() ?: run { vm.toast("Полотно порожнє — нічого обрізати"); return }
+        val x0 = r[0].coerceIn(0, draft.w - 1); val y0 = r[1].coerceIn(0, draft.h - 1)
+        val x1 = r[2].coerceIn(x0 + 1, draft.w); val y1 = r[3].coerceIn(y0 + 1, draft.h)
+        if (x0 == 0 && y0 == 0 && x1 == draft.w && y1 == draft.h) {
+            vm.toast(if (s != null) "Виділення вже на все полотно" else "Порожніх країв немає — обрізати нічого"); return
+        }
+        draft.snapshot(); draft.crop(x0, y0, x1 - x0, y1 - y0)
+        draftSel = null; draftScale = 0f; draftChanged()
+        vm.toast("Полотно обрізано до ${x1 - x0}×${y1 - y0} тайлів")
+    }
+
     fun draftClear() { commitFloat(); draft.snapshot(); draft.clear(); draftSel = null; draftChanged() }
 
     fun draftBitmap(): Bitmap {
