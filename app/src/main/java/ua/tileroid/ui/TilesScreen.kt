@@ -238,6 +238,20 @@ fun TilesScreen(vm: AppVm) {
                     val gx0 = maxOf(0f, ox); val gx1 = minOf(size.width, ox + gridW)
                     for (y in 1 until rows) drawLine(c, Offset(gx0, y * tilePx.toFloat()), Offset(gx1, y * tilePx.toFloat()))
                 }
+                // захищені тайли — затемнення й штриховка
+                if (vm.protects.any { it.on }) {
+                    val hatch = Color(0x99FFB300)
+                    for (t in 0 until cols * rows) {
+                        if (!vm.overlapsProtect(vm.offset + t * bpt, bpt)) continue
+                        val x0 = ox + (t % cols) * tilePx; val y0 = (t / cols) * tilePx.toFloat()
+                        if (x0 + tilePx < 0 || x0 > size.width) continue
+                        drawRect(Color(0x66000000), topLeft = Offset(x0, y0), size = Size(tilePx.toFloat(), tilePx.toFloat()))
+                        val tp = tilePx.toFloat()
+                        drawLine(hatch, Offset(x0, y0 + tp), Offset(x0 + tp, y0), strokeWidth = 1.5f)
+                        drawLine(hatch, Offset(x0, y0 + tp / 2), Offset(x0 + tp / 2, y0), strokeWidth = 1.5f)
+                        drawLine(hatch, Offset(x0 + tp / 2, y0 + tp), Offset(x0 + tp, y0 + tp / 2), strokeWidth = 1.5f)
+                    }
+                }
                 // курсор (виділений тайл)
                 val rel = vm.cursor - vm.offset
                 if (rel >= 0 && rel < cols * rows * bpt) {

@@ -137,6 +137,9 @@ class LzView(val buf: MemBuf, val off: Int, val compSize: Int, val type: CompTyp
 
 data class Bookmark(val name: String, val off: Int)
 
+/** Захищений від змін діапазон ROM: байти від start до end включно. */
+data class Protect(val name: String, val start: Int, val end: Int, val on: Boolean = true)
+
 /** Збережена чернетка в нотатнику. */
 data class Note(val id: Long, val name: String, val w: Int, val h: Int)
 
@@ -194,6 +197,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     @Volatile private var stopFlag = false
     var ptrMode by mutableStateOf(PtrMode.GBA)
     val bookmarks = mutableStateListOf<Bookmark>()
+    val protects = mutableStateListOf<Protect>()
 
     // результати пошуків (живуть, поки відкрита програма)
     var ptrHits by mutableStateOf<List<Int>>(emptyList())
@@ -298,12 +302,48 @@ class AppVm(app: Application) : AndroidViewModel(app) {
 
     // ================= Запис і скасування =================
 
+    // ---------- захист від змін ----------
+
+    /** Чи захищений байт ROM за адресою a (захист діє лише на сам ROM, не на розпаковані дані). */
+    fun isProtected(a: Int): Boolean {
+        if (lz != null) return false
+        for (p in protects) if (p.on && a >= p.start && a <= p.end) return true
+        return false
+    }
+
+    /** Чи зачіпає захист байти [a, a+len). */
+    fun overlapsProtect(a: Int, len: Int): Boolean {
+        if (lz != null) return false
+        val e = a + len - 1
+        for (p in protects) if (p.on && a <= p.end && e >= p.start) return true
+        return false
+    }
+
+    /**
+     * Повертає в nw (з позиції o, довжиною len) старі значення захищених байтів (адреса в ROM = a).
+     * Результат — чи довелося щось пропустити.
+     */
+    private fun guard(a: Int, nw: ByteArray, o: Int, len: Int, old: ByteArray, oldO: Int): Boolean {
+        if (!overlapsProtect(a, len)) return false
+        var hit = false
+        for (k in 0 until len) if (isProtected(a + k) && nw[o + k] != old[oldO + k]) { nw[o + k] = old[oldO + k]; hit = true }
+        return hit
+    }
+
+    private fun protectToast(n: Int, what: String) {
+        if (n > 0) toast("Захищена зона: пропущено $n $what")
+    }
+
     fun write(off: Int, data: ByteArray): Boolean {
         val b = buf ?: return false
         if (off < 0 || off >= b.size) { toast("Зміщення поза файлом"); return false }
         val len = minOf(data.size, b.size - off)
         val nw = data.copyOf(len)
         val old = b.read(off, len)
+        if (guard(off, nw, 0, len, old, 0)) {
+            protectToast(nw.indices.count { isProtected(off + it) }, "байтів")
+            if (nw.contentEquals(old)) return false
+        }
         b.write(off, nw)
         history.record(off, old, nw)
         changed()
@@ -317,6 +357,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     // ================= Редактор тайлів =================
 
     private var editStart = 0
+    private var editProtWarned = false
     private var editOld: ByteArray? = null
 
     /** Відкриває блок тайлів на полотні з інструментами (як у чернетці). */
@@ -329,6 +370,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val r = span(t)
         editStart = r.first
         editOld = b.read(r.first, r.count())
+        editProtWarned = false
         editor = t
         editorModel = CanvasModel(this, d, "Редактор") { writeEditorBack() }
     }
@@ -340,12 +382,20 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val b = buf ?: return
         val f = fmt; val bpt = f.bytesPerTile; val mask = f.colors - 1
         val d = m.draft
+        var skipped = 0
         for (j in 0 until t.bh) for (i in 0 until t.bw) {
             val off = tileOff(t, i, j)
             if (off < 0 || off + bpt > b.size) continue
             val bytes = ByteArray(bpt)
             for (k in 0 until 64) f.set(bytes, 0, k % 8, k / 8, d[i * 8 + k % 8, j * 8 + k / 8] and mask)
+            if (overlapsProtect(off, bpt)) {
+                if (guard(off, bytes, 0, bpt, b.read(off, bpt), 0)) skipped++
+            }
             b.write(off, bytes)
+        }
+        if (skipped > 0 && !editProtWarned) {
+            editProtWarned = true
+            toast("Частина блоку в захищеній зоні — ці тайли в ROM не зміняться")
         }
         rev++
     }
@@ -388,7 +438,9 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         for ((off, list) in byTile) {
             if (off < 0 || off + bpt > b.size) continue
             val d = b.read(off, bpt)
+            val was = d.copyOf()
             for ((x, y, v) in list) f.set(d, 0, x % 8, y % 8, v)
+            guard(off, d, 0, bpt, was, 0)
             b.write(off, d)
         }
         changed()
@@ -540,13 +592,17 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val old = b.read(start, end - start)
         val nw = old.copyOf()
         val mask = f.colors - 1
+        var skipped = 0
         for (j in 0 until s.h) for (i in 0 until s.w) {
             if (only != null && !only[j * s.w + i]) continue
             val o = selTileOff(s, i, j) - start
             if (o < 0 || o + bpt > nw.size) continue
             val px = tiles[j * s.w + i]
             for (k in 0 until 64) f.set(nw, o, k % 8, k / 8, px[k] and mask)
+            if (guard(start + o, nw, o, bpt, old, o)) skipped++
         }
+        protectToast(skipped, "тайлів")
+        if (nw.contentEquals(old)) { changed(); return }
         b.write(start, nw)
         history.record(start, old, nw)
         changed()
@@ -838,7 +894,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             ptrHits = emptyList(); compHits = emptyList()
             ndsFiles = null; narc = null; tmImage = null
             sel = null; pasteMode = false; selMode = false
-            loadBookmarks()
+            loadBookmarks(); loadProtects()
             tab = Tab.TILES
             changed(); savePrefs()
             toast("${inf.system}: ${inf.title}")
@@ -880,7 +936,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         task("Накладаю патч…") {
             val p = readUri(uri)
             val n = Patch.apply(r, p)
-            ui { romHistory.clear(); changed(); toast("Патч накладено, змінено $n байтів. Не забудь зберегти ROM") }
+            ui { romHistory.clear(); changed(); toast("Патч накладено, змінено $n байтів" + (if (protects.any { it.on }) " (захист на патчі не діє)" else "") + ". Не забудь зберегти ROM") }
         }
     }
 
@@ -1083,11 +1139,51 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     // ================= Закладки =================
 
     /** Закладки зберігаються окремим файлом для кожного ROM (за назвою й розміром), тож повертаються при повторному відкритті. */
-    private fun bookmarkFile(): File? {
+    private fun romDataFile(dir: String): File? {
         val r = rom ?: return null
         val key = romName.replace(Regex("[^A-Za-z0-9._-]"), "_") + "_" + r.size
-        return File(File(ctx.filesDir, "bookmarks").apply { mkdirs() }, "$key.txt")
+        return File(File(ctx.filesDir, dir).apply { mkdirs() }, "$key.txt")
     }
+    private fun bookmarkFile() = romDataFile("bookmarks")
+
+    private fun saveProtects() {
+        try {
+            romDataFile("protect")?.writeText(protects.joinToString("\n") {
+                "${it.start}|${it.end}|${if (it.on) 1 else 0}|${it.name.replace("\n", " ")}"
+            })
+        } catch (_: Exception) {}
+    }
+
+    private fun loadProtects() {
+        protects.clear()
+        try {
+            val f = romDataFile("protect") ?: return
+            if (!f.exists()) return
+            f.readLines().forEach { l ->
+                val p = l.split('|', limit = 4)
+                if (p.size == 4) {
+                    val a = p[0].toIntOrNull(); val e = p[1].toIntOrNull()
+                    if (a != null && e != null) protects.add(Protect(p[3], a, e, p[2] == "1"))
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    /** Додає захищений діапазон (адреси включно). */
+    fun addProtect(name: String, a: Int, b: Int) {
+        val size = rom?.size ?: return
+        val s0 = minOf(a, b).coerceIn(0, size - 1); val e0 = maxOf(a, b).coerceIn(0, size - 1)
+        protects.add(Protect(name.ifBlank { "Захист ${protects.size + 1}" }, s0, e0))
+        saveProtects(); changed()
+        toast("Захищено 0x${hex(s0)}–0x${hex(e0)}")
+    }
+
+    fun toggleProtect(p: Protect) {
+        val i = protects.indexOf(p); if (i < 0) return
+        protects[i] = p.copy(on = !p.on); saveProtects(); changed()
+    }
+
+    fun removeProtect(p: Protect) { protects.remove(p); saveProtects(); changed() }
 
     private fun saveBookmarks() {
         try {
@@ -1156,7 +1252,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
             romName = prefs.getString("name", "rom.bin") ?: "rom.bin"
             romUri = prefs.getString("uri", null)?.let { Uri.parse(it) }
             rom = r
-            loadBookmarks()
+            loadBookmarks(); loadProtects()
             if (bookmarks.isEmpty()) {
                 // перенесення закладок зі старих версій
                 prefs.getString("bookmarks", "")?.lines()?.forEach { l ->

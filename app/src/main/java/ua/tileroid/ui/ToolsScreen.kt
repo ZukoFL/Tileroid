@@ -1,5 +1,6 @@
 package ua.tileroid.ui
 
+import ua.tileroid.core.parseHex
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -82,6 +83,40 @@ fun ToolsScreen(vm: AppVm) {
                 Btn("Зберегти як…") { saveAs.launch(vm.romName) }
                 OBtn("Скасувати всі зміни") {
                     vm.confirm = Confirm("Скасувати всі зміни?", "ROM повернеться до стану, в якому ти його відкрив. Це не можна відмінити.", "Скасувати зміни") { vm.revertAll() }
+                }
+            }
+        }
+
+        // ---------- Захист від змін ----------
+        Section("Захист від змін") {
+            Hint("Байти в цих діапазонах не змінюватимуться: вставка, заливка, редактор тайлів і запис палітри їх пропускають. На вкладці «Тайли» захищені тайли заштриховані.")
+            var name by remember { mutableStateOf("") }
+            var from by remember { mutableStateOf("") }
+            var to by remember { mutableStateOf("") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Field(from, { from = it }, "Від (hex)", Modifier.weight(1f), hexKeyboard = true)
+                Field(to, { to = it }, "До (hex)", Modifier.weight(1f), hexKeyboard = true)
+            }
+            WrapRow {
+                OBtn("Від курсора") { from = hex(vm.cursor) }
+                OBtn("До курсора") { to = hex(vm.cursor + vm.fmt.bytesPerTile - 1) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Field(name, { name = it }, "Назва", Modifier.weight(1f))
+                Btn("+ Захистити") {
+                    val a0 = parseHex(from); val b0 = parseHex(to)
+                    if (a0 == null || b0 == null) vm.toast("Вкажи обидві адреси в hex, наприклад 10 і AFFF")
+                    else { vm.addProtect(name, a0, b0); name = ""; from = ""; to = "" }
+                }
+            }
+            vm.protects.forEach { p ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Switch(checked = p.on, onCheckedChange = { vm.toggleProtect(p) })
+                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                        Text(p.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("0x${hex(p.start)} – 0x${hex(p.end)}", fontSize = 12.sp, color = Color(0xFF9AA3AD))
+                    }
+                    IconBtn(R.drawable.ic_trash, "Видалити захист") { vm.removeProtect(p) }
                 }
             }
         }
