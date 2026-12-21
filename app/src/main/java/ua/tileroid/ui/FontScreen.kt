@@ -1,6 +1,14 @@
 package ua.tileroid.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -80,22 +88,33 @@ fun FontScreen(vm: AppVm, s: FontSpec) {
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
-            OBtn("◀") { vm.fontGlyph = (g - 1).coerceAtLeast(0) }
-            Text(
-                "№$g • 0x${hex(s.glyphOff(g))}", fontSize = 13.sp, maxLines = 1,
-            )
-            OBtn("▶") { vm.fontGlyph = (g + 1).coerceAtMost(s.count - 1) }
+            RoundBtn("◀") { vm.fontGlyph = (g - 1).coerceAtLeast(0) }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Символ №$g", fontSize = 13.sp, maxLines = 1)
+                Text(hex(s.glyphOff(g)), fontSize = 11.sp, color = Color(0xFF9AA3AD), maxLines = 1)
+            }
+            RoundBtn("▶") { vm.fontGlyph = (g + 1).coerceAtMost(s.count - 1) }
             if (s.widthByte >= 0) {
                 val rev = vm.fontRev
                 val w = remember(rev, g) { vm.fontWidth(g) }
-                Text("   Ширина", fontSize = 13.sp, color = Color(0xFF4CE08A))
-                OBtn("−") { vm.setFontWidth(g, w - 1) }
-                Text("$w", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                OBtn("+") { vm.setFontWidth(g, w + 1) }
+                Spacer(Modifier.width(10.dp))
+                Text("Ширина", fontSize = 13.sp, color = Color(0xFF4CE08A))
+                RoundBtn("−") { vm.setFontWidth(g, w - 1) }
+                Text("$w", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                RoundBtn("+") { vm.setFontWidth(g, w + 1) }
             }
         }
         key(m) { CanvasScreen(vm, m, editor = true) }
     }
+}
+
+/** Невелика кругла кнопка з текстом. */
+@Composable
+private fun RoundBtn(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(38.dp).clip(CircleShape).border(1.dp, Color(0xFF8A939C), CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, fontSize = 16.sp, color = Accent) }
 }
 
 /** Діалог: де лежить шрифт і як він записаний. */

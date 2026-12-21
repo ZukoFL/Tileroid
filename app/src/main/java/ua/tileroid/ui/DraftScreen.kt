@@ -101,7 +101,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
     // рядок стану: розмір полотна і виділення; підказка інструмента — кілька секунд після вибору
     val sel = m.draftSel
     val status = buildString {
-        append(if (editor) "Блок ${dw}×${dh} тайлів" else "Полотно ${dw}×${dh} тайлів")
+        append(if (m.palOverride != null) "Шрифт" else if (editor) "Блок ${dw}×${dh} тайлів" else "Полотно ${dw}×${dh} тайлів")
         if (sel != null) {
             append(" • Виділено ")
             append(
@@ -416,7 +416,7 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                         for (y in 1 until d.ph) { val Y = py0 + y * sc; if (Y in top..bottom && y % 8 != 0) drawLine(c, Offset(left, Y), Offset(right, Y)) }
                     }
                     // сітка тайлів — червона
-                    if (sc * 8 >= 5f) {
+                    if (sc * 8 >= 5f && m.tileGrid) {
                         val c = Color(0xB3FF2A2A)
                         for (x in 1 until d.w) { val X = px0 + x * 8 * sc; if (X in left..right) drawLine(c, Offset(X, top), Offset(X, bottom)) }
                         for (y in 1 until d.h) { val Y = py0 + y * 8 * sc; if (Y in top..bottom) drawLine(c, Offset(left, Y), Offset(right, Y)) }

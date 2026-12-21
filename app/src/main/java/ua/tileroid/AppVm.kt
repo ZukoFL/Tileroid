@@ -452,6 +452,7 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         font = spec
         if (color == 0) color = 1
         val m = CanvasModel(this, d, "Шрифт") { fontWriteBack() }
+        m.tileGrid = false
         m.palOverride = IntArray(256) { if (it == 0) 0xFF101418.toInt() else 0xFFFFFFFF.toInt() }
         m.onTouch = { x, y ->
             if (x >= 0 && y >= 0) {
