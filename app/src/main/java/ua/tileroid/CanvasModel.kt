@@ -46,7 +46,7 @@ class CanvasModel(
     fun drawValue(idx: Int): Int = drawMap?.invoke(idx) ?: idx
     fun pickIndex(v: Int): Int = pickMap?.invoke(v) ?: v
     /** Викликається з координатами пікселя при кожному дотику до полотна. */
-    var onTouch: ((Int, Int) -> Unit)? = null
+    var onTouch: ((Int, Int) -> Boolean)? = null
     /** Додаткове малювання поверх полотна: (масштаб, зсув X, зсув Y). */
     var overlay: (androidx.compose.ui.graphics.drawscope.DrawScope.(Float, Float, Float) -> Unit)? = null
 

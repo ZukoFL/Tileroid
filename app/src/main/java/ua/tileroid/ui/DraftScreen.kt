@@ -280,13 +280,14 @@ fun CanvasScreen(vm: AppVm, m: CanvasModel, editor: Boolean) {
                 Modifier.fillMaxSize().pointerInput(vm.draftTool, d.w, d.h) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        val tool = vm.draftTool
                         fun pix(o: Offset): Pair<Int, Int> {
                             val sc = m.draftScale.coerceAtLeast(0.01f)
                             return Pair(floor((o.x - m.draftPanX) / sc).toInt(), floor((o.y - m.draftPanY) / sc).toInt())
                         }
                         val (sx, sy) = pix(down.position)
-                        m.onTouch?.invoke(sx, sy)
+                        // шрифт: дотик до іншої літери лише вибирає її (палець далі працює як «Рука»), малювання — у вибраній
+                        val picked = m.onTouch?.invoke(sx, sy) == true
+                        val tool = if (picked && m.draftFloat == null && vm.draftTool != DraftTool.SELECT) DraftTool.HAND else vm.draftTool
                         var lx = sx; var ly = sy
                         var transform = false
                         var drew = false

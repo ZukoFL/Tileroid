@@ -542,11 +542,14 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val m = CanvasModel(this, d, "Шрифт") { fontWriteBack() }
         m.tileGrid = false
         m.palOverride = IntArray(256) { if (it == 0) 0xFF101418.toInt() else 0xFFFFFFFF.toInt() }
+        // повертає true, якщо вибрано іншу літеру (тоді цей дотик не малює)
         m.onTouch = { x, y ->
+            var changed = false
             if (x >= 0 && y >= 0) {
                 val i = (y / spec.cellH) * c + x / spec.cellW
-                if (x < c * spec.cellW && i < spec.count) fontGlyph = i
+                if (x < c * spec.cellW && i < spec.count && i != fontGlyph) { fontGlyph = i; changed = true }
             }
+            changed
         }
         fontModel = m
         prefs.edit().putInt("fontBase", spec.base).putInt("fontCount", spec.count).putInt("fontW", spec.cellW)
